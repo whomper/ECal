@@ -6,7 +6,7 @@
 cookie), the FireBee package's on an ST and a Falcon (binary/firebee/, the
 same names; the guidelines 7.4, two packages). A program shows
 its alert (ui/cpualert.c) at once; an accessory nothing at boot, its
-"  ECal" in the Desk menu, the alert when that is chosen (common's
+"  E-Calendar" in the Desk menu, the alert when that is chosen (common's
 cpucheck, the guidelines 2.2). OK gives the desktop back, its menu bar up
 and the Desk menu opening; no CRASH.LOG. The screens are kept in WORK/CASE/shots
 for the report.
@@ -33,7 +33,7 @@ CASES = [
     ("fbacc_on_falcon", "Falcon:16", "firebee/ecal.acc", True),
 ]
 
-# the Desk menu's first accessory line ("  ECal", under Desktop info... and
+# the Desk menu's first accessory line ("  E-Calendar", under Desktop info... and
 # the rule), as EmuTOS and TOS 1.04 and 4.04 draw it
 ACC_Y = 59
 

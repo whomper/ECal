@@ -120,7 +120,7 @@ def held_boot(work, machine, acc, how):
         free = free_kb(hd)
         r.click(30, 8)                           # the Desk menu
         time.sleep(2)
-        r.click(60, ACC_Y)                       # "  ECal"
+        r.click(60, ACC_Y)                       # "  E-Calendar"
         time.sleep(12)
         win = gray(r.shot("2-ecal"))
     except RuntimeError as e:                    # (no screenshot: the machine stopped)
@@ -197,7 +197,7 @@ def main():
         r.click(30, 8)                     # the Desk menu
         time.sleep(2)
         r.shot("2-desk-menu")
-        r.click(60, ACC_Y)                 # "  ECal"
+        r.click(60, ACC_Y)                 # "  E-Calendar"
         time.sleep(4)
         check("its Desk entry gives the alert", alert_box(gray(r.shot("3-alert"))))
         alert = gray(r.shot("3-alert"))

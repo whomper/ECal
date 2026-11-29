@@ -3,7 +3,7 @@
 ## Installing
 
 ECal is a desk accessory: TOS loads it at boot from the root of the
-boot drive, and it waits in the Desk menu as **ECal** until you
+boot drive, and it waits in the Desk menu as **E-Calendar** until you
 choose it.
 
 | Your Atari        | Copy to `C:\`    | Connects                        |
@@ -50,7 +50,7 @@ F:\...\ECAL.APP\          ECal's folder, wherever you keep it (this one is an ex
   folder is all it takes for the accessory to find it too.
 - **Both installed:** they share the settings and the calendars, and
   never work on them at once. While `ECAL.PRG` runs, the accessory stands
-  aside: ECal in the Desk menu brings the program's window to the front,
+  aside: E-Calendar in the Desk menu brings the program's window to the front,
   and the program, not the accessory, refreshes and shows the reminders.
   When the accessory is next opened, it reads again whatever the program
   changed. Under MagiC or MiNT, where the accessory runs beside the

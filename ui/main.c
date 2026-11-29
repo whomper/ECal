@@ -1972,7 +1972,7 @@ static void small_machine(void)
 {
 	short msg[8];
 	AEVENT ev;
-	menu_id = menu_register(ap_id, "  ECal");
+	menu_id = menu_register(ap_id, "  E-Calendar");
 	for (;;)
 		if (evnt_multi_(MU_MESAG, 0, 0, 0, 0, msg, &ev) & MU_MESAG)
 			if (msg[0] == AC_OPEN && msg[4] == menu_id)
@@ -2008,7 +2008,7 @@ int app_main(void)
 		return 0;
 	}
 	if (is_acc)
-		menu_id = menu_register(ap_id, "  ECal");
+		menu_id = menu_register(ap_id, "  E-Calendar");
 	/* notifications through BGEM.NG (the guidelines, 4.5): an accessory's
 	   text in global memory, taken before its first event call */
 	notify_init("ECAL");

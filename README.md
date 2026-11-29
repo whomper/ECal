@@ -36,7 +36,7 @@ Download from **[Releases](https://github.com/whomper/ECal/releases/latest)** th
 1. Copy `ECAL.ACC` to the root of the boot drive, the rest to a folder of its own (it asks where). Each
    package says so if it finds itself on the other machine.
 2. On an ST or STE, set up the Gateway on a Raspberry Pi ([steps](docs/GUIDE.md#settings)).
-3. Reboot, choose **ECal** in the Desk menu; in **Settings...** give the Gateway or tick **Direct
+3. Reboot, choose **E-Calendar** in the Desk menu; in **Settings...** give the Gateway or tick **Direct
    connection**, and the clock's time zone.
 4. **Add account or calendar...** with an [app password](docs/GUIDE.md#app-passwords-icloud-fastmail-yahoo).
 5. Press **Help** for the [guide](docs/GUIDE.md).

@@ -214,7 +214,7 @@ class Rig:
 
     def ecal_row(self, rows=(59, 75, 91, 107)):
         """the open Desk menu's row with ECal's accessory: of the
-        accessories listed, the shortest entry ("ECal"; EContact's, which
+        accessories listed, the shortest entry ("E-Calendar"; EContact's, which
         AERA_WITH_ACCS loads beside it, is longer); the first row's
         middle when it can't tell"""
         from PIL import Image

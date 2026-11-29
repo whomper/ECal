@@ -10,7 +10,7 @@
  * entry (cpu_acc_name) showing it when chosen. The words decided 22 Nov 2026, a line
  * of 30 characters at most.
  */
-const char cpu_acc_name[] = "  ECal";
+const char cpu_acc_name[] = "  E-Calendar";
 
 #ifdef __mcoldfire__
 /* the FireBee package on an ST, a TT or a Falcon (no _CF_ cookie) */
