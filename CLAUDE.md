@@ -56,9 +56,16 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   the candidate has passed **the regression gate** (decided 17 Nov 2026: extra care with regressions, as the software has
   users: testing across all configurations, and no loss of performance; guidelines 1.2, AERA-Atari a22574e), in this order:
   1. this repo's checks (below);
-  2. its rigs on every row of `standards/TEST-MATRIX.md`'s gate table ECal runs on, on the owner's TOS images and
-     NVDI (EmuTOS is never the gate's evidence), each named in the report with `describe()`, a row ECal
-     can't run named with why;
+  2. its rigs on **the core six** (decided 30 Nov 2026; `standards/TEST-MATRIX.md`, "The regression gate's six",
+     AERA-Atari cf6a516), on the owner's TOS images and NVDI (EmuTOS is never the gate's evidence), each named in
+     the report with `describe()`: `Falcon-4:256` with NVDI; `Falcon-4:16` without; `ST:mono`, TOS 1.04;
+     `TT:ttmed`; MiNT + XaAES (`common/tests/xaaes --machine tt`); the accessory's first and second boot
+     (`ST-2` and `Falcon:16`); one boot with NatFeats off folded into one of them. The other rows run only when
+     the change touches what they test, the report naming the trigger: the FireBee stand-in when the ColdFire
+     build changes; the network paths when network code, the gateway or TLS.OVL change; `ST:med`, `ST:low`,
+     `STE` and `ST-1` when drawing on a 68000, memory or the start change; `Falcon:65536`, `TT:ttlow` and TT
+     with NVDI when drawing, colours or the palette change; the 68060 and ext2 when 68030 code, the overlays,
+     file names or file access change. Where in doubt, the row runs;
   3. the paired speed run against the last release on `Falcon-4:256` with NVDI, `Falcon-4:16` and `ST:mono`,
      the timed build at the shipped layout: no row slower beyond a tick on any (098183d); a slower row is
      fixed first, and only the owner accepts one;
