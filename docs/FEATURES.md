@@ -98,6 +98,9 @@ change.
 | Compressed answers | unpacked by the Gateway | unpacked by the Gateway | unpacked by ECal, ~10 instructions a byte | the same |
 | Big subscription feeds | trimmed by the Gateway to the months kept | trimmed by the Gateway | parsed whole by ECal | parsed whole |
 
+- **Drawing** (the speed rig in Hatari, 2.62): the week view drawn whole in about 0.5 s on a stock 16 MHz
+  Falcon and 1.5 s on an 8 MHz ST; a day with 24 events in about 0.8 s on the ST. The page is drawn off the
+  screen and shown in one copy, and a long drawing goes in pieces that leave the mouse and keys free.
 - **Through the Gateway** is the fastest way for any Atari: the Atari only sends and reads plain HTTP on
   the home network, and the Gateway keeps the connections to the servers open. On an 8 MHz ST, drawing and
   reading the calendar data take most of the time, not the network.
