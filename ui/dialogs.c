@@ -101,7 +101,7 @@ static int connection_ready(const char *url)
 	URL u;
 	if (!url_parse(url, &u) || !u.tls || opt.falcon || opt.gate[0])
 		return 1;
-	if (alert(1, "[1][Calendar servers want a secure connection. Set up the Gateway, or a Direct connection, in Settings, Secure.][Settings|Cancel]") == 1)
+	if (alert(1, "[1][Calendar servers want a secure connection. Set up the Gateway, or a Direct connection, in Settings, Gateway.][Settings|Cancel]") == 1)
 		dlg_connection();
 	return opt.falcon || opt.gate[0];
 }
@@ -445,7 +445,7 @@ int dlg_calendar(int ci)
  * name and a line over its settings, Cancel and OK at the bottom right;
  * the radio buttons of up to four choices (D24), the keys that reach every
  * control (D25), numbers out of their limits refused with an alert (D30).
- * The pages in 6.1's order: General, ECal's own, Secure, Advanced. */
+ * The pages in 6.1's order: General, ECal's own, Gateway, Advanced. */
 
 #include "settings.h"
 
@@ -660,7 +660,7 @@ static void settings(short first)
 {
 	static const SET_PAGE pages[NPAGES] = {
 		{ "General", page_general }, { "Events", page_events }, { "Time zones", page_zones },
-		{ "Refresh", page_refresh }, { "Contacts", page_contacts }, { "Secure", page_secure },
+		{ "Refresh", page_refresh }, { "Contacts", page_contacts }, { "Gateway", page_secure },
 		{ "Advanced", page_advanced }
 	};
 	SET_DEF d;
@@ -712,7 +712,15 @@ static void settings(short first)
 	d.first = first;
 	d.check = settings_check;
 	settings_uncover = settings_under;
-	if (!settings_dialog(&d))
+	i = (short)settings_dialog(&d);
+	{
+		/* the pages' objects in the row of air above Cancel and OK or outside the pages' area: 0 is
+		   right (the guidelines' Settings, decided 2 Dec 2026; tests/hatari/settings_test.py reads it) */
+		char b[64];
+		int n = snprintf(b, sizeof(b), "Settings: %d in the row above the buttons", settings_crowded);
+		conn_log("ECal", " -- ", b, n);
+	}
+	if (!i)
 		return;
 
 	opt.weekstart = sv.week == 1 ? 1 : sv.week == 2 ? 6 : 0;
@@ -765,7 +773,7 @@ void dlg_settings(void)
 	settings(P_GENERAL);
 }
 
-/* Settings at its Secure page */
+/* Settings at its Gateway page */
 void dlg_connection(void)
 {
 	settings(P_SECURE);

@@ -161,7 +161,7 @@ that says what to type.
   (Choose... finds it): EContact writes `CONTACTS.TXT` there, and ECal
   reads names from it while EContact isn't loaded. It is off unless you
   tick it.
-- **Secure**: how ECal reaches the servers:
+- **Gateway**: how ECal reaches the servers:
   - **Through the Gateway**: the Gateway's address (`PI_IP`) and port 8180. Any Atari
     can use it, and a Falcon can too, to save time. Set the Gateway up on a
     Raspberry Pi from AERA-Gateway's own repository, typing on it. On a new Raspberry Pi, every
@@ -365,7 +365,7 @@ As in EMail, the Options menu (and the ≡ menu) has three ticks:
 - **Work offline**: no connections at all; the calendars stay as they
   are on the Atari, and Refresh says ECal is offline. The info line says
   "Working offline".
-- **Direct connection**: the same as the tick in Settings > Secure.
+- **Direct connection**: the same as the tick in Settings > Gateway.
 - **Write a log**: ECAL.LOG, the conversation with the servers.
 
 F10 switches the Hebrew keyboard on and off (it has no menu entry). While it is on, its badge, the letters ayin and bet

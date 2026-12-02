@@ -110,6 +110,8 @@ tests/hatari/mem_test.py WORK [--machine M] [--falcon-mode] [--cals 3] [--events
                                                   # (heap peak, MEMKB=) as calendars come new
 tests/hatari/esc_test.py WORK [--machine M]       # Esc and Undo cancel dialogs and alerts, and
                                                   # nothing is written (Falcon)
+tests/hatari/settings_test.py WORK [--machine M]  # Settings' pages: nothing of the fullest page left
+                                                  # after a switch, settings_crowded 0 (640x480)
 tests/hatari/people_test.py WORK [--machine M] [--acc]
                                                   # inviting through EContact (PEOPLE), a
                                                   # stand-in (make fakecontact; Falcon)
@@ -154,4 +156,4 @@ accessory is loaded beside it, started by it or fetched for it. What ECal does w
 tested against a stand-in from this repository that plays the other side: `ECONTACT.ACC`
 (`tests/hatari/fakecontact.c`, `make fakecontact`) answers PEOPLE as EContact, `ST-GUIDE.ACC`
 (`fakeguide.c`) takes the Help key's VA_START. ECal with the real EContact, EMail and EHypView is the
-hub's family checks. ECAL.PRG with ECAL.ACC (`twin_test.py`) is ECal alone.
+AERA Orchestrator's family checks. ECAL.PRG with ECAL.ACC (`twin_test.py`) is ECal alone.
