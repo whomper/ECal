@@ -41,14 +41,14 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
 - **Only formal releases leave the build machine.** The owner gets vX.Y releases made by the Release workflow from `main`, nothing else: no test builds, no CI artifacts, no builds from a branch. Work lands on `main`; to try a fix on real hardware, release it. A fault found in a release is fixed forward by the next number, before any other work (guidelines 1.2, 17 Nov 2026): the old release stays, with one line in the new one's notes saying what it fixes (no revert, no "withdrawn" notice).
 - **Fewer releases, each carrying more** (decided 26 Nov 2026; guidelines 1.2): no release for every single
   fix or feature. Changes gather on `main` and go out together when a body of work is complete, as one
-  candidate through the gate and the hub's family check. Only a data-loss, security or crash fault goes
+  candidate through the gate and the AERA Orchestrator's family check. Only a data-loss, security or crash fault goes
   out on its own at once, with only that fix, and its notes say why. A fault a user reports is fixed with
-  its rig case and rides the next release unless it is one of those; the hub's shared fixes ride it too,
-  unless the hub names one as the exception. Docs and rig changes need no release.
+  its rig case and rides the next release unless it is one of those; the AERA Orchestrator's shared fixes ride it too,
+  unless the AERA Orchestrator names one as the exception. Docs and rig changes need no release.
 - **Nothing known is left in a queue behind a release** (decided 26 Nov 2026, for every application;
   guidelines 1.2, AERA-Atari bf0b8d5, c8429a7): before a candidate goes to the gate, fold in every known
   fault and pending item of ECal's own that can be done within a few days. The candidate message to the
-  hub lists what was left out and why; the hub checks that list before its go. A reported fault that is
+  AERA Orchestrator lists what was left out and why; the AERA Orchestrator checks that list before its go. A reported fault that is
   waiting goes into the release then being prepared, not the one after. This decides what a release
   carries, not whether maintenance mode allows one.
 - **Releases go out without asking the owner** (his decision, 23 Oct 2026; guidelines 1.2). Release when
@@ -69,12 +69,12 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   3. the paired speed run against the last release on `Falcon-4:256` with NVDI, `Falcon-4:16` and `ST:mono`,
      the timed build at the shipped layout: no row slower beyond a tick on any (098183d); a slower row is
      fixed first, and only the owner accepts one;
-  4. the candidate commit and the results sent to the hub, which runs the family check and answers go or
+  4. the candidate commit and the results sent to the AERA Orchestrator, which runs the family check and answers go or
      the faults it found.
 
   Every fault a user reports becomes a case in ECal's rigs, in the release that fixes it.
 
-  Then give the owner the link in one line, with anything he has to do, and send the hub the link.
+  Then give the owner the link in one line, with anything he has to do, and send the AERA Orchestrator the link.
   Decisions that are his still go to him first.
 - **Who decides what** (decided 31 Oct 2026; the guidelines' "Who decides what"). The owner's part, put
   to him before the work as a decision with a short context:
@@ -84,7 +84,7 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   - phases: work stays inside the phase he approved; at its end, one phase report (what it set out
     to do, what was done with the release links, what is left, the next phase as a proposal), and
     the next phase starts when he says so;
-  - priorities and conflicts between programs or sessions (through the hub, with its options and
+  - priorities and conflicts between programs or sessions (through the AERA Orchestrator, with its options and
     recommendation);
   - packages on the Pi and ports.
 
@@ -94,7 +94,7 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   76417f7): `make test`, `make itest`, the Hatari rigs, the speed rig and session checks run ECal alone;
   nothing AERA is loaded beside it, started by it or fetched for it (no `getrelease.py`). What ECal does
   with another program is tested against a stand-in this repo owns: `fakecontact.c` (ECONTACT.ACC,
-  PEOPLE), `fakeguide.c` (ST-GUIDE.ACC, the Help key). The real programs together are the hub's family
+  PEOPLE), `fakeguide.c` (ST-GUIDE.ACC, the Help key). The real programs together are the AERA Orchestrator's family
   checks. ECAL.PRG with ECAL.ACC (twin) is ECal alone and stays.
 - **Every new source file starts with the SPDX line and copyright** (see any `.c` file); a generator
   writes them into the files it makes.
@@ -145,11 +145,13 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   ecal.acc/prg for every machine; the rigs put `binary/tls.ovl` in ECal's folder.
 - **Before a GEM release**, run these rigs on his TOS images (`~/.aera/tos`: TOS 1.04 on
   ST/ST-1, TOS 4.04 on the Falcons; and his NVDI in `~/.aera/nvdi/x` with `AERA_WITH_NVDI=1`), then send the
-  hub the commit and the results; the hub runs only the family checks (`acc_all.py`):
+  AERA Orchestrator the commit and the results; the AERA Orchestrator runs only the family checks (`acc_all.py`):
   - `acc_test.py` and `font_acc.py` (accessory, `--prg`, `--font-id`) on `Falcon:16`, with and
     without NVDI;
   - `acc_test.py`, `acc_files.py` and `quiet_test.py` on `ST-2` (TOS 1.04); `small_acc.py` on `ST-1`;
-  - `edit_test.py`, `esc_test.py` and `ui_tour.py` on `Falcon:16`; `Falcon:256` when drawing changes.
+  - `edit_test.py`, `esc_test.py` and `ui_tour.py` on `Falcon:16`; `Falcon:256` when drawing changes;
+    `settings_test.py` (Settings' pages: settings_crowded 0, nothing left behind on a page switch; decided
+    2 Dec 2026) on `Falcon:16` and `TT` when Settings or common's settings.c changes.
 
   The accessory isn't tested on the 4 MB machines, `ST` and `Falcon-4` (decided 4 Nov 2026; AERA-Atari
   21ba998): `ST-2`, `TT` and `Falcon` only (`ST-1` from 26 Nov 2026: none on a 1 MB machine). ECAL.PRG on its own stays tested on `ST` and `Falcon-4`.
@@ -180,12 +182,12 @@ The owner's rule for the whole AERA session family:
   context, then the decision.
 - Findings and analysis: the information, your assessment, and what he should do. Nothing more.
 
-Messages to the hub session stay complete, with the evidence.
+Messages to the AERA Orchestrator's session stay complete, with the evidence.
 
 Only a decision the owner made himself counts (the family's rule, 22 Nov 2026). After a question put to
 him, look at the answer's permission_decision: source `user_temporary` or `user_permanent` is his;
-`config` / `mode`, or no sign he chose, is not answered: don't act on it, send the question to the hub.
-No release rests on an acceptance or a design choice until it is his; report each decision to the hub
+`config` / `mode`, or no sign he chose, is not answered: don't act on it, send the question to the AERA Orchestrator.
+No release rests on an acceptance or a design choice until it is his; report each decision to the AERA Orchestrator
 with its time.
 
 ## Maintenance mode (decided 1 Nov 2026; changed 17 Nov 2026)
@@ -194,17 +196,17 @@ ECal is in maintenance mode while EWeb, EPDF and EPlay go to 1.0 (AERA-Atari, AT
 - No new features and no speed rounds of its own.
 - **Every family rule holds for ECal as for the focus apps** (decided 17 Nov 2026: the same behaviour across all
   applications; every application follows the family rules and is notified of them, and whether one needs a
-  release is reviewed; an application in maintenance is not one with faults; AERA-Atari 8ddb463). The hub notifies ECal of each new or changed rule and each
-  shared fix: ECal adopts it, with the shared code it needs (`tools/sync-common.sh`), and the hub ticks its
+  release is reviewed; an application in maintenance is not one with faults; AERA-Atari 8ddb463). The AERA Orchestrator notifies ECal of each new or changed rule and each
+  shared fix: ECal adopts it, with the shared code it needs (`tools/sync-common.sh`), and the AERA Orchestrator ticks its
   row in section 8's "Where each app stands". Each ✗, ~ or ? in ECal's column there is work for this session.
 - Such changes, and fault fixes, gather on `main` for the next release (26 Nov 2026, above); whether they make
-  one of their own is reviewed with the owner through the hub.
+  one of their own is reviewed with the owner through the AERA Orchestrator.
 - A release of its own at once only for a security or data-loss fault, a crash or breakage, or something
   outside that stops it working (a certificate, a server); otherwise when a body of work is complete, or for
   something EWeb, EPDF or EPlay need from it.
-- Nothing runs in the background; the session waits for the owner or the hub.
-- Only the owner's explicit word ends this mode. The hub passes it on quoting him.
-- **Done in 2.56, maintenance back:** the list below (decided 19 Nov 2026: items 1, 2 and 3; the hub's AERA-Atari
+- Nothing runs in the background; the session waits for the owner or the AERA Orchestrator.
+- Only the owner's explicit word ends this mode. The AERA Orchestrator passes it on quoting him.
+- **Done in 2.56, maintenance back:** the list below (decided 19 Nov 2026: items 1, 2 and 3; the AERA Orchestrator's AERA-Atari
   PERF-REVISIT): (1) redraws: 300 ms or less in one piece, longer in pieces of at most 100 ms (the
   section-8 speed row); (2) the speed round F2-F5 of the 17 Nov report (the occurrences kept for a wider
   range, date work per day, the clock read per batch, a GDOS font's letters rendered ahead), with a view's
@@ -238,8 +240,8 @@ ECal is in maintenance mode while EWeb, EPDF and EPlay go to 1.0 (AERA-Atari, AT
 - **Done in 2.59, maintenance back: the date picker** (decided 24 Nov 2026: a small month to pick the event's dates from, as the
   Mac's Calendar has, opened by a click in the date): a click in the event's Starts or Ends date opens the month
   under it (ui/datepick.c, FF_DATE in field.c). A new start date, picked or typed, moves the end by as many days
-  (decided 24 Nov 2026, through the hub; editor.c's end_follows). The picker's look is behind dp_text and dp_mark,
-  so it can move to common/ui when a second app asks (the hub, 24 Nov 2026).
+  (decided 24 Nov 2026, through the AERA Orchestrator; editor.c's end_follows). The picker's look is behind dp_text and dp_mark,
+  so it can move to common/ui when a second app asks (the AERA Orchestrator, 24 Nov 2026).
   datepick.o is linked last and pads after editor.o, field.o and datepick.o (atari/pad_*.S) keep the rest at
   2.58's places. For 2.59 he accepted the Falcon-4:16 rows 5-35 ms behind 2.58 (month drawn whole 770 -> 825 ms,
   week drawn whole 745 -> 780, month again 1075 -> 1085, next month 1260 -> 1270), ECal's own work the same
@@ -248,10 +250,10 @@ ECal is in maintenance mode while EWeb, EPDF and EPlay go to 1.0 (AERA-Atari, AT
 ## UI backlog (the owner's 54 decisions, 9 Nov 2026; AERA-Atari a261597, standards/ui)
 
 Part of the family rules above (decided 17 Nov 2026): every item is to be done, its words and looks as
-standards/ui/DECISIONS-2026-11-09.md has them; anything not decided there goes to the hub first, as a
+standards/ui/DECISIONS-2026-11-09.md has them; anything not decided there goes to the AERA Orchestrator first, as a
 question for the owner. Every GEM release still passes the speed rig. When an item is done, send the
-hub one line with the commit (it ticks ECal's row in the guidelines' section-8 table). [hub] = waits for the
-shared code first; the hub says when it is in `common/`.
+the AERA Orchestrator one line with the commit (it ticks ECal's row in the guidelines' section-8 table). [Orchestrator] = waits for the
+shared code first; the AERA Orchestrator says when it is in `common/`.
 
 1. File lists `Quit` alone in the program; the accessory's ≡ menu keeps Close (D3, MD7). S. Done 2.47 (4ce7333).
 2. ≡ menu: About first; help entry `ECal help  Help` and `Keys...`, as the bar (MG16, MD16). S. Adjust
