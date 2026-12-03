@@ -28,9 +28,9 @@ from rig import Rig, add_machine, machines  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 UNDO = 0x61
-PAGES = ("General", "Events", "Time zones", "Refresh", "Contacts", "Gateway", "Advanced")
-LIST_X, LIST_Y0, LIST_DY = 140, 129, 40		# the list of pages at 640x480
-AREA = (205, 118, 548, 372)			# the pages' area, down to the row above the buttons
+PAGES = ("General", "Events", "Time zones", "Refresh", "Contacts", "Gateway")
+LIST_X, LIST_DY = 140, 40			# the list of pages at 640x480: its names 40 pixels apart
+EDGE_X = 102					# a column inside the list, left of its names and of the band's word
 fails = []
 
 
@@ -38,6 +38,31 @@ def check(what, ok):
     print(("  ok   " if ok else "  FAIL ") + what)
     if not ok:
         fails.append(what)
+
+
+AREA = None
+
+
+def place(work, name):
+    """the dialog's place from a picture of it opened at General: down the list's left column, the dark
+    runs are the band, General's bar and the dialog's lower edge. The list's first name is 40 pixels under
+    the band's top, the pages' area from the band's foot to 34 pixels over the lower edge (the buttons and
+    the row of air left out)"""
+    from PIL import Image
+    global AREA
+    im = Image.open(os.path.join(work, "shots", name + ".png")).convert("L")
+    runs, y = [], 40
+    while y < im.size[1] and len(runs) < 3:
+        if im.getpixel((EDGE_X, y)) < 64:
+            y0 = y
+            while y < im.size[1] and im.getpixel((EDGE_X, y)) < 64:
+                y += 1
+            if runs or y - y0 >= 14:	# the band first (the menu bar and the toolbar above it are thinner)
+                runs.append((y0, y))
+        y += 1
+    band, _, edge = runs
+    AREA = (205, band[1] + 2, 548, edge[0] - 34)
+    return band[0] + 40
 
 
 def area(work, name):
@@ -80,8 +105,10 @@ def main():
     open(inf, "wb").write(t)
     r = Rig(work, a.machine)
 
+    y0 = [0]
+
     def page(i):
-        r.click(LIST_X, LIST_Y0 + i * LIST_DY)
+        r.click(LIST_X, y0[0] + i * LIST_DY)
         r.wait(1.5)
 
     opened = 0
@@ -90,7 +117,11 @@ def main():
         r.ctrl(",")				# Settings, at General
         r.wait(3)
         opened += 1
-        r.move(LIST_X, LIST_Y0)			# the pointer where the clicks leave it, out of the pages' area
+        r.move(20, 470)				# the pointer out of the dialog for the picture of its place
+        r.shot("0-place")
+        y0[0] = place(work, "0-place")
+        print("the list's first name at y %d, the pages' area %s" % (y0[0], AREA))
+        r.move(LIST_X, y0[0])			# the pointer where the clicks leave it, out of the pages' area
         r.shot("0-fresh")
         for i in range(1, len(PAGES)):
             page(i)

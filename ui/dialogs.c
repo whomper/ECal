@@ -445,7 +445,8 @@ int dlg_calendar(int ci)
  * name and a line over its settings, Cancel and OK at the bottom right;
  * the radio buttons of up to four choices (D24), the keys that reach every
  * control (D25), numbers out of their limits refused with an alert (D30).
- * The pages in 6.1's order: General, ECal's own, Gateway, Advanced. */
+ * The pages in 6.1's order: General, ECal's own, Gateway (no Advanced: Write a log is in
+ * the Options menu; decided 3 Dec 2026). */
 
 #include "settings.h"
 
@@ -460,7 +461,7 @@ static const char *const refresh_words[] = { "Never", "Every 15 minutes", "Every
 /* Read calendars, four radio buttons (D24; the words decided 17 Nov 2026) */
 static const char *const start_words[4] = { "At start", "1 minute", "5 minutes", "Opened" };
 
-enum { P_GENERAL, P_EVENTS, P_ZONES, P_REFRESH, P_CONTACTS, P_SECURE, P_ADVANCED, NPAGES };
+enum { P_GENERAL, P_EVENTS, P_ZONES, P_REFRESH, P_CONTACTS, P_SECURE, NPAGES };
 
 /* the values while the dialog is open: the engine's (ticks and choices
    0..n-1, texts), taken at OK */
@@ -475,7 +476,6 @@ static struct {
 	char people_dir[160];
 	short falcon, dsp;
 	char gate[64], port[6];
-	short log;
 	short f_past, f_future, f_port, f_people;	/* the fields' objects (check, Choose...) */
 } sv;
 
@@ -589,36 +589,22 @@ static void page_contacts(SETTINGS *s, short x, short y, void *user)
 	set_text(s, x, set_y(s, 3), "EContact's folder:");
 	sv.f_people = set_long(s, x, set_y(s, 4), sv.people_dir, 28, sizeof(sv.people_dir) - 1, 0);
 	set_button(s, x + 31, set_y(s, 4), 10, "Choose...", pick_people, 0);
-	set_text(s, x, set_y(s, 5), "CONTACTS.TXT, which EContact writes there");
 }
 
 static void page_secure(SETTINGS *s, short x, short y, void *user)
 {
-	int can_falcon = get_cookie(0x5F435055L) >= 20;	/* _CPU: 68020 or better, for TLS.OVL */
 	(void)y;
 	(void)user;
+	/* labels, ticks and fields only (decided 3 Dec 2026, the guidelines' 6.4): what the Direct connection
+	   needs and what the Gateway is are in the help's Settings chapter */
 	set_tick(s, x, set_y(s, 0), "Direct connection", &sv.falcon);
 	set_text(s, x + 3, set_y(s, 1), "TLS on this Atari (68020 or better)");
 	set_tick(s, x + 3, set_y(s, 2), "Check certificates on the DSP", &sv.dsp);
-	/* (words under a setting: 38 characters at most, 6.1; the page's
-	   rows 0 to 7 fit its area) */
-	set_text(s, x + 3, set_y(s, 3), can_falcon ? "Needs TLS.OVL, CACERT.PEM, ROOTS.DAT"
-						   : "Needs a 68020 or better (TT, Falcon)");
 	set_text(s, x, set_y(s, 4), "Through the Gateway:");
 	set_text(s, x + 2, set_y(s, 5), "Address");
 	set_long(s, x + 11, set_y(s, 5), sv.gate, 20, sizeof(sv.gate) - 1, 0);
 	set_text(s, x + 2, set_y(s, 6), "Port");
 	sv.f_port = set_field(s, x + 11, set_y(s, 6), sv.port, 5, '9');
-	set_text(s, x + 2, set_y(s, 7), "AERA-Gateway, on a Raspberry Pi");
-}
-
-static void page_advanced(SETTINGS *s, short x, short y, void *user)
-{
-	(void)y;
-	(void)user;
-	set_tick(s, x, set_y(s, 0), "Write a log", &sv.log);
-	set_text(s, x + 3, set_y(s, 1), "ECAL.LOG: the conversation with the");
-	set_text(s, x + 3, set_y(s, 2), "servers, passwords left out");
 }
 
 /* OK: a number out of its limits is refused, the alert saying what to
@@ -660,8 +646,7 @@ static void settings(short first)
 {
 	static const SET_PAGE pages[NPAGES] = {
 		{ "General", page_general }, { "Events", page_events }, { "Time zones", page_zones },
-		{ "Refresh", page_refresh }, { "Contacts", page_contacts }, { "Gateway", page_secure },
-		{ "Advanced", page_advanced }
+		{ "Refresh", page_refresh }, { "Contacts", page_contacts }, { "Gateway", page_secure }
 	};
 	SET_DEF d;
 	long st;
@@ -702,13 +687,12 @@ static void settings(short first)
 	sv.dsp = opt.dsp;
 	str_copy(sv.gate, opt.gate, sizeof(sv.gate));
 	snprintf(sv.port, sizeof(sv.port), "%u", opt.gateport);
-	sv.log = opt.log;
 
 	memset(&d, 0, sizeof(d));
 	d.title = "Settings";
 	d.pages = pages;
 	d.npages = NPAGES;
-	d.height = 20;		/* (seven pages in the list: 6.1 lets it grow, EWeb is 20) */
+	d.height = 17;		/* (six pages in the list; the fullest page from row 2, the row of air and the buttons) */
 	d.first = first;
 	d.check = settings_check;
 	settings_uncover = settings_under;
@@ -748,7 +732,6 @@ static void settings(short first)
 	str_copy(opt.gate, sv.gate, sizeof(opt.gate));
 	opt.gateport = (unsigned short)atol(sv.port);
 	opt.dsp = sv.dsp;
-	opt.log = sv.log;
 	opt.peoplefile = sv.peoplefile;
 	str_trim(sv.people_dir);
 	{

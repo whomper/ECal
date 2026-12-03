@@ -114,7 +114,7 @@ def main():
         r.shot("5-acc-chosen")
         r.ctrl(",")                     # Settings (no menu entry for Hebrew dates: decided 7 Nov 2026)
         time.sleep(2)
-        r.click(225, 273)               # Show Hebrew dates (off), as esc_test
+        r.click(225, 265)               # Show Hebrew dates (off), as esc_test
         time.sleep(1)
         r.key(K["RETURN"])              # OK
         time.sleep(5)

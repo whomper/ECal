@@ -205,10 +205,6 @@ that says what to type.
     read from the network meanwhile, so the two take turns (about
     13 KB/s in EMail's measurements, against 37 KB/s through the Gateway). A
     bigger TCP receive window in STinG's configuration lets them overlap.
-- **Advanced**: **Write a log**: `ECAL.LOG` in ECal's folder, the conversation
-  with the servers (passwords left out) when something doesn't work.
-  Every line starts with the time of day ("14:05:31.27"), so the log
-  shows where a sync spends its time.
 
 **Font...** in the Options menu (or the ≡ menu) picks the font for the window, as in EMail: the
 system font in its two sizes, and with a GDOS (NVDI, SpeedoGDOS,
@@ -366,7 +362,10 @@ As in EMail, the Options menu (and the ≡ menu) has three ticks:
   are on the Atari, and Refresh says ECal is offline. The info line says
   "Working offline".
 - **Direct connection**: the same as the tick in Settings > Gateway.
-- **Write a log**: ECAL.LOG, the conversation with the servers.
+- **Write a log**: `ECAL.LOG` in ECal's folder, the conversation with the
+  servers (passwords left out) when something doesn't work; `LOG=` in
+  ECAL.INF. Every line starts with the time of day ("14:05:31.27"), so the
+  log shows where a sync spends its time.
 
 F10 switches the Hebrew keyboard on and off (it has no menu entry). While it is on, its badge, the letters ayin and bet
 (עב), shows at the right end of the toolbar and of each dialog's title.
@@ -681,7 +680,7 @@ for icon editors. For EmuTOS, `tools/icon/add_to_emuicon.py` adds it to
   a Direct connection the clock must be right to check certificates.
 - An **!** next to an account in the sidebar: its last refresh failed; the
   calendar's info (double-click) shows why.
-- `ECAL.LOG` (Settings > Advanced > Write a log) has the details.
+- `ECAL.LOG` (Options > Write a log) has the details.
 - **A crash**: if ECal itself goes wrong (what would be 2 to 8 bombs),
   it says so, writes what happened to `CRASH.LOG` next to `ECAL.PRG` and
   quits, leaving the Atari running. A crash in the system or a driver
