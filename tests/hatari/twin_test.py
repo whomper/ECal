@@ -96,7 +96,7 @@ def main():
         time.sleep(2)
         r.click(195, 40, double=True)   # DISK C, the ECAL folder, ECAL.PRG
         time.sleep(3)
-        r.click(60, 158, double=True)
+        r.click(*icon(hd, "ECAL"), double=True)   # (where the root's folders put it: NVDI adds its own)
         time.sleep(3)
         r.click(*icon(folder, "ECAL.PRG"), double=True)
         time.sleep(15)
