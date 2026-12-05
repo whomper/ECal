@@ -9,7 +9,7 @@
    click's repeats on an arrow or track; common a2ec483): what follows
    at 2.63's places modulo 256. */
 #define PAD_NAME pad_datepick
-#define PAD_TEXT 252
+#define PAD_TEXT 244
 #define PAD_STR 64
 #define PAD_RO 238
 #include "../common/atari/codepad.S"
