@@ -247,6 +247,14 @@ ECal is in maintenance mode while EWeb, EPDF and EPlay go to 1.0 (AERA-Atari, AT
   week drawn whole 745 -> 780, month again 1075 -> 1085, next month 1260 -> 1270), ECal's own work the same
   (0.1-0.4% of instructions by Hatari's profile) and the places back (accepted, 25 Nov 2026).
 
+- **Done in 2.64, maintenance back: one click, one step** (decided 5 Dec 2026: the scroll fix released in every app).
+  Common's gem_emu.c (evnt_multi_emu, AERA-Atari a2ec483 and 9021b0e) is linked last in ECAL.PRG and ECAL.ACC,
+  and pad_datepick/pad_datepickp's PAD_TEXT keeps the rest at 2.63's places. `tests/hatari/arrow_test.py` checks
+  it: one click on an arrow is one line, short clicks are one line each, a held arrow glides several lines, and
+  a track click is one page. On TOS 1.04 to 4.04 the wrapper's own frame costs about 86 µs an event call on an
+  8 MHz ST: the year view +15-25 ms of 11 s, month again about +10 ms of 3.7 s. That was accepted over
+  rewriting the fast path in assembly (decided 5 Dec 2026).
+
 ## UI backlog (the owner's 54 decisions, 9 Nov 2026; AERA-Atari a261597, standards/ui)
 
 Part of the family rules above (decided 17 Nov 2026): every item is to be done, its words and looks as
