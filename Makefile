@@ -52,7 +52,7 @@ CFLAGS  += -ffunction-sections -fdata-sections
 LDFLAGS += -Wl,--gc-sections
 # the pads that keep the code after a grown file at the last release's places
 # (atari/pad_*.S), kept by -u as the link drops unused sections
-LDFLAGS += $(foreach s,pad_util pad_draw pad_ovl pad_ovl_bss pad_settings_bss pad_libc pad_dialog pad_tlsovl pad_popup pad_alert pad_alert_data pad_text pad_text_bss pad_texta pad_texta_bss pad_views pad_views_bss pad_draw_bss pad_editor pad_field pad_field_ro pad_field_bss pad_datepick_ro pad_datepick_str,-Wl,-u,$(s))
+LDFLAGS += $(foreach s,pad_util pad_draw pad_ovl pad_ovl_bss pad_settings_bss pad_libc pad_dialog pad_tlsovl pad_popup pad_alert pad_alert_data pad_text pad_text_bss pad_texta pad_texta_bss pad_views pad_views_bss pad_draw_bss pad_editor pad_field pad_field_ro pad_field_bss pad_datepick pad_datepick_ro pad_datepick_str,-Wl,-u,$(s))
 
 # BearSSL 0.6: on the Atari only its MD5 (Digest logins), as 68000 code; the
 # TLS is TLS.OVL's (the guidelines, 7.4). The build machine's tests link it
@@ -81,7 +81,9 @@ OBJS0   := $(OBJDIR)/crt0.o $(OBJDIR)/sting_s.o $(OBJDIR)/nf.o $(OBJDIR)/crash.o
 # (cpucheck.c, the start that says which edition belongs on the machine,
 # and ECal's alerts last: the code before them where 2.56 had it; then
 # the date picker, so nothing of 2.58's moves for it)
-OBJS    := $(OBJS0) $(OBJDIR)/version.o $(OBJDIR)/cpualert.o $(OBJDIR)/cpucheck.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepick.o
+# and common's gem_emu.o last of all (evnt_multi_emu: one click on an
+# arrow or track, one step), pad_datepick evening it
+OBJS    := $(OBJS0) $(OBJDIR)/version.o $(OBJDIR)/cpualert.o $(OBJDIR)/cpucheck.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepick.o $(OBJDIR)/gem_emu.o
 HDRS    := $(wildcard src/*.h atari/*.h atari/include/*.h ui/*.h \
            common/src/*.h common/atari/*.h common/atari/include/*.h common/ui/*.h common/dsp/*.h)
 
@@ -175,7 +177,7 @@ $(OBJDIR)/holdfront.elf: $(HOLDFRONT_OBJS) common/atari/link.ld
 $(OBJDIR)/holdfront.o: tests/hatari/holdfront.c common/atari/gem.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-PRGOBJS := $(filter-out $(OBJDIR)/dialog.o $(OBJDIR)/pad_dialog.o $(OBJDIR)/pad_texta.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepick.o,$(OBJS)) $(OBJDIR)/dialog_cpu.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepickp.o
+PRGOBJS := $(filter-out $(OBJDIR)/dialog.o $(OBJDIR)/pad_dialog.o $(OBJDIR)/pad_texta.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepick.o $(OBJDIR)/gem_emu.o,$(OBJS)) $(OBJDIR)/dialog_cpu.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepickp.o $(OBJDIR)/gem_emu.o
 SHIPDIR := build
 ifneq ($(AESPROF),)
 ifneq ($(OBJDIR),$(SHIPDIR))
