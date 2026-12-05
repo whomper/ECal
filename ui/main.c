@@ -2188,7 +2188,9 @@ int app_main(void)
 		{
 			/* what this stretch answers, for the AESGAP and AESDONE lines */
 			answered = pf_ms();
-			if (which & MU_MESAG)
+			if ((which & MU_MESAG) && msg[0] == WM_ARROWED)
+				snprintf(tag, sizeof(tag), "arrow %d", msg[4]);	/* (arrow_test.py: 0-1 a page, 2-3 a line) */
+			else if (which & MU_MESAG)
 				snprintf(tag, sizeof(tag), "message %d", msg[0]);
 			else if (which & MU_KEYBD)
 				snprintf(tag, sizeof(tag), "key %02x", KEY_SCAN(ev.kreturn));
