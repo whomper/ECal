@@ -105,6 +105,7 @@ int tls_ovl_load(char *err, int errlen)
 {
 	const TLS_OVL *o;
 	char path[200];
+	const char *name;
 	long taken;
 	unsigned long t0;
 	char msg[80];
@@ -149,7 +150,11 @@ int tls_ovl_load(char *err, int errlen)
 		return 0;
 	}
 	ov = o;
-	snprintf(msg, sizeof(msg), "TLS.OVL %.7s loaded, %ld KB, %lu ms", ov->version,
+	/* the file's name in the log (tls060.ovl on a CT63, tlsfb.ovl on a FireBee): a tester's log
+	   says which build ran (8 Dec 2026) */
+	for (name = path + strlen(path); name > path && name[-1] != '\\' && name[-1] != '/'; name--)
+		;
+	snprintf(msg, sizeof(msg), "TLS.OVL %.7s loaded from %.12s, %ld KB, %lu ms", ov->version, name,
 		 (taken + 1023) / 1024, pf_ms() - t0);
 	conn_log("TLS", " -- ", msg, strlen(msg));
 	ov->dsp_rsa(want[0]);
