@@ -7,5 +7,5 @@
    ovl changes size again, size it again the same way. */
 #define PAD_NAME pad_ovl
 #define PAD_TEXT 132
-#define PAD_BSS 176
+#define PAD_BSS 244
 #include "../common/atari/codepad.S"

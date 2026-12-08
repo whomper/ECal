@@ -7,5 +7,5 @@
    text changes size again, size it again the same way. */
 #define PAD_NAME pad_text
 #define PAD_TEXT 130
-#define PAD_BSS 252
+#define PAD_BSS 244
 #include "../common/atari/codepad.S"

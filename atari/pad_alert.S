@@ -7,5 +7,5 @@
    alert changes size again, size it again the same way. */
 #define PAD_NAME pad_alert
 #define PAD_TEXT 42
-#define PAD_DATA 240
+#define PAD_DATA 238
 #include "../common/atari/codepad.S"
