@@ -263,6 +263,14 @@ ECal is in maintenance mode while EWeb, EPDF and EPlay go to 1.0 (AERA-Atari, AT
   8 MHz ST: the year view +15-25 ms of 11 s, month again about +10 ms of 3.7 s. That was accepted over
   rewriting the fast path in assembly (decided 5 Dec 2026).
 
+- **2.65: a fault fix, out at once** (decided 8 Dec 2026, through the AERA Orchestrator: a breakage that stops users
+  working). A gzip answer too big for the accessory's heap was called damaged, so MEMKB= never grew and every start
+  failed the same way; now inflate says it ran out of memory (src/inflate.c's inflate_nomem, the ISIZE reserve,
+  common e662f9c9 for the other apps), the round raises MEMKB=, and the next start syncs. `tests/hatari/mem_test.py
+  --icloud` (`--prg`, `--all`) is its case. For 2.65 he accepted three rows behind 2.64 (accepted, 8 Dec 2026):
+  Falcon-4:256 with NVDI, the program's start, longest stretch 90 -> 100 ms and picture 1035 -> 1085; Falcon-4:16,
+  the week again 445 -> 460; ST:mono, the year whole 11.03 -> 11.06 s.
+
 ## UI backlog (the owner's 54 decisions, 9 Nov 2026; AERA-Atari a261597, standards/ui)
 
 Part of the family rules above (decided 17 Nov 2026): every item is to be done, its words and looks as
