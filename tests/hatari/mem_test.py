@@ -243,13 +243,16 @@ def main():
         for boot in range(a.boots):
             # until the round's end is logged, or the time is up
             logf = machines.ci_path(folder, "ecal.log")
-            before = open(logf, "rb").read().count(b"memory:") if os.path.exists(logf) else 0
+            # (the accessory's round ends with "memory:"; the program's
+            # sync, with the calendar read again: it keeps no MEMKB=)
+            done = re.compile(rb"read \w+: [1-9]\d* events" if a.prg else rb"memory:")
+            before = len(done.findall(open(logf, "rb").read())) if os.path.exists(logf) else 0
             r = rig.Rig(work, a.machine, network=True, auto="C:\\ecal\\ecal.prg" if a.prg else None)
             t0 = time.time()
             while time.time() - t0 < secs:
                 time.sleep(15)
                 logf = machines.ci_path(folder, "ecal.log")
-                if os.path.exists(logf) and open(logf, "rb").read().count(b"memory:") > before:
+                if os.path.exists(logf) and len(done.findall(open(logf, "rb").read())) > before:
                     time.sleep(10)
                     break
             r.shot("desktop-%d" % (boot + 1))
@@ -275,7 +278,8 @@ def main():
     kept = len(re.findall(r"^R ", cache, re.M))
     print("events in the Atari's cache: %d (%d KB)" % (kept, len(cache.encode("utf-8", "replace")) // 1024))
     m = re.findall(r"memory: (\d+) KB in use, (\d+) KB at the most, of (\d+) KB.*next start (\d+) KB", log)
-    check("the round's end logged its memory", bool(m))
+    if not a.prg:
+        check("the round's end logged its memory", bool(m))
     for k, x in enumerate(m):
         use, peak, taken, nxt = (int(y) for y in x)
         print("%s%s, round %d: %d KB in use, peak %d KB, of %d KB taken; MEMKB=%d for the next start" %
@@ -285,7 +289,8 @@ def main():
             print("  problem: " + l.strip())
     inf = open(machines.ci_path(hd, "ecal.inf"), "rb").read().decode("latin-1")
     mk = re.search(r"^MEMKB=(\d+)", inf, re.M)
-    check("MEMKB= written to ECAL.INF for the next start", bool(mk and int(mk.group(1)) > 0))
+    if not a.prg:
+        check("MEMKB= written to ECAL.INF for the next start", bool(mk and int(mk.group(1)) > 0))
     if a.all:
         check("every event in the cache (%d of %d)" % (kept, total), kept >= total)
         check("no answer called damaged", "damaged" not in log)
