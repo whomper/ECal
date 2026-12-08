@@ -63,7 +63,11 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   2. its rigs on **the core six** (decided 30 Nov 2026; `standards/TEST-MATRIX.md`, "The regression gate's six",
      AERA-Atari cf6a516), on the owner's TOS images and NVDI (EmuTOS is never the gate's evidence), each named in
      the report with `describe()`: `Falcon-4:256` with NVDI; `Falcon-4:16` without; `ST:mono`, TOS 1.04;
-     `TT:ttmed`; MiNT + XaAES (`common/tests/xaaes --machine tt`); the accessory's first and second boot
+     `TT:ttmed`; MiNT + XaAES on a 32-bit screen (decided 8 Dec 2026; AERA-Atari 5ee1613b: `common/tests/aranym/run.py`,
+     ARAnyM's 68040 with EmuTOS 1.4, FreeMiNT 1.17.0, XaAES and fVDI at 800x600x32, the disk read back for a
+     CRASH.LOG or a bus or address error; `apt install aranym`; EmuTOS is this row's one exception to the real
+     TOS; ECal's paths for more than 8 planes also `--depth 16` and `--depth 24`; `common/tests/xaaes` stays
+     for ECal's own MiNT rigs); the accessory's first and second boot
      (`ST-2` and `Falcon:16`); one boot with NatFeats off folded into one of them. The other rows run only when
      the change touches what they test, the report naming the trigger: the FireBee stand-in when the ColdFire
      build changes; the network paths when network code, the gateway or TLS.OVL change; `ST:med`, `ST:low`,
