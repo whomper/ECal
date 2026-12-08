@@ -90,11 +90,17 @@ HDRS    := $(wildcard src/*.h atari/*.h atari/include/*.h ui/*.h \
 # what goes onto the Atari: binary/ (built, never committed)
 BIN     := binary
 
-all: $(BIN)/ecal.acc $(BIN)/ecal.prg $(BIN)/tls.ovl $(BIN)/tlsfb.ovl $(BIN)/roots.dat
+all: $(BIN)/ecal.acc $(BIN)/ecal.prg $(BIN)/tls.ovl $(BIN)/tls060.ovl $(BIN)/tlsfb.ovl $(BIN)/roots.dat
 
 # TLS.OVL: the family's, built in AERA-Atari and taken with common/,
 # never built here (the guidelines, 7.4)
 $(BIN)/tls.ovl: common/tlsovl/tls.ovl | $(BIN)
+	cp $< $@
+
+# tls060.ovl: its 68060 build, common's too, beside tls.ovl in the standard
+# package only: tls_ovl.c loads it on a 68060 (_CPU 60, no _CF_) and falls
+# back to tls.ovl without it (the guidelines, 7.4 and 1.1; decided 8 Dec 2026)
+$(BIN)/tls060.ovl: common/tlsovl/tls060.ovl | $(BIN)
 	cp $< $@
 
 # tlsfb.ovl: the same for a FireBee's ColdFire, common's too; the FireBee
@@ -307,8 +313,8 @@ $(BIN)/ecal.hyp: docs/GUIDE.md tools/guide2stg.py VERSION docs/front.json docs/h
 # for the ST, TT and Falcon and dist/ecal-x.y-firebee.zip for the FireBee,
 # the same names in both (the icons in icons/): the FireBee's ECAL.PRG and
 # ECAL.ACC (make firebee) and TLS.OVL, common's ColdFire build (tlsfb.ovl)
-# under the standard name. Every name in lowercase (the guidelines, 6.6)
-DIST    := $(BIN)/ecal.acc $(BIN)/ecal.prg $(BIN)/tls.ovl $(BIN)/cacert.pem $(BIN)/roots.dat \
+# under the standard name; tls060.ovl in the standard one only. Every name in lowercase (the guidelines, 6.6)
+DIST    := $(BIN)/ecal.acc $(BIN)/ecal.prg $(BIN)/tls.ovl $(BIN)/tls060.ovl $(BIN)/cacert.pem $(BIN)/roots.dat \
            $(BIN)/ecal.hyp $(BIN)/ecal.ref
 FBDIST  := $(FBBIN)/ecal.acc $(FBBIN)/ecal.prg $(BIN)/cacert.pem $(BIN)/roots.dat \
            $(BIN)/ecal.hyp $(BIN)/ecal.ref
@@ -327,6 +333,9 @@ dist: all firebee help
 	@if ls dist | grep -q '[A-Z]' || unzip -Z1 dist/ecal-$(VERSION_STR).zip | grep -q '[A-Z]' || \
 	    unzip -Z1 dist/ecal-$(VERSION_STR)-firebee.zip | grep -q '[A-Z]'; then \
 		echo "dist: a name with capitals (the guidelines, 6.6)"; exit 1; fi
+	@unzip -Z1 dist/ecal-$(VERSION_STR).zip | grep -qx tls060.ovl && \
+	    ! unzip -Z1 dist/ecal-$(VERSION_STR)-firebee.zip | grep -qx tls060.ovl || \
+		{ echo "dist: tls060.ovl in the standard zip only (the guidelines, 7.4)"; exit 1; }
 
 # ---- fuzzing (the AERA guidelines, 7.1): what servers send, from
 # libFuzzer, with AddressSanitizer and UBSan. The network is

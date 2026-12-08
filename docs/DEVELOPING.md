@@ -6,7 +6,7 @@ Building, the source tree and the tests, in full. The [README](../README.md) has
 
 ```sh
 sudo apt install gcc gcc-m68k-linux-gnu python3 zip   # Debian/Ubuntu; no MiNTLib needed
-make                          # binary/ECAL.ACC, ECAL.PRG, TLS.OVL (common's), CACERT.PEM, ROOTS.DAT
+make                          # binary/ECAL.ACC, ECAL.PRG, TLS.OVL and TLS060.OVL (common's), CACERT.PEM, ROOTS.DAT
 make test                     # the core's unit tests on this computer, the fuzz inputs, the gateway's tests
 make itest                    # against a local CalDAV server (Radicale)
 make help HCP=/path/to/hcp    # binary/ECAL.HYP from docs/GUIDE.md (hcp: common/tools/build-hcp.sh)

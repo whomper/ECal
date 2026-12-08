@@ -30,6 +30,7 @@ Download from **[Releases](https://github.com/whomper/ECal/releases/latest)** th
 |---|---|
 | `ECAL.ACC` / `ECAL.PRG` | the accessory, or the same as a program (the FireBee's made for its ColdFire) |
 | `TLS.OVL`, `CACERT.PEM`, `ROOTS.DAT` | the Direct connection (TT, Falcon, FireBee), loaded only when used |
+| `TLS060.OVL` | the same for a 68060 (CT60, CT63), loaded there in place of `TLS.OVL`; not in the FireBee package |
 | `ECAL.HYP`, `ECAL.REF` | the guide, opened by the Help key |
 | `icons/` | ECal's desktop icon ([how](docs/GUIDE.md#the-desktop-icon)) |
 
@@ -56,7 +57,7 @@ the secure connections and trims big feeds (optional on the others): its [README
 
 ```sh
 sudo apt install gcc gcc-m68k-linux-gnu python3 zip   # Debian/Ubuntu; no MiNTLib needed
-make                          # binary/: ECAL.ACC, ECAL.PRG, TLS.OVL, TLSFB.OVL (the FireBee's TLS.OVL), CACERT.PEM, ROOTS.DAT
+make                          # binary/: ECAL.ACC, ECAL.PRG, TLS.OVL, TLS060.OVL (a 68060's), TLSFB.OVL (the FireBee's TLS.OVL), CACERT.PEM, ROOTS.DAT
 make firebee                  # binary/firebee/: the FireBee's ECAL.PRG and ECAL.ACC (common's mkfirebee.py)
 make test                     # the core's unit tests, the fuzz inputs, the gateway's tests
 make itest                    # against a local CalDAV server (Radicale)
