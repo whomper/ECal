@@ -16,6 +16,16 @@ ECAL.ACC from make profile, LOG=1, window never opened.
 
     make profile && tests/hatari/mem_test.py WORKDIR [--machine ST-2:mono|Falcon|...] [--falcon-mode]
                                              [--cals 3] [--events 500] [--heapkb N]
+                                             [--bin DIR] [--prg] [--boots N] [--all]
+
+A calendar too big for the memory (8 Dec 2026, a reported fault: "the
+server's compressed answer is damaged" with an iCloud calendar on a
+Direct connection, where the answer comes in gzip; Radicale packs it
+too): --falcon-mode --icloud --boots 2 --all on Falcon-4. The accessory
+may run out at its first start, but must say it is memory, take more at
+the next start (MEMKB=) and have every event then; --prg the same from
+ECAL.PRG, on the first start. --bin: ECAL.ACC and ECAL.PRG from another
+build (a release's, to see it fail there).
 """
 import argparse
 import datetime as dt
@@ -122,7 +132,14 @@ def main():
     ap.add_argument("--secs", type=int, default=0, help="how long to watch after boot")
     ap.add_argument("--boots", type=int, default=1,
                     help="start the Atari again this many times in all: the next start takes MEMKB=")
+    ap.add_argument("--bin", default=bg.PROF, help="the folder ECAL.ACC and ECAL.PRG come from")
+    ap.add_argument("--prg", action="store_true", help="ECAL.PRG from C:\\ECAL, not the accessory")
+    ap.add_argument("--all", action="store_true",
+                    help="every event must be in the cache at the end, and no answer called damaged")
+    ap.add_argument("--ports", type=int, default=0, help="added to the server's and gateway's ports (runs side by side)")
     a = ap.parse_args()
+    bg.RAD += a.ports
+    bg.GW += a.ports
     os.environ["TZ"] = "Asia/Jerusalem"
     time.tzset()
     if a.falcon_mode and rig.is_st(a.machine):
@@ -197,7 +214,9 @@ def main():
         lines[i] = "FOLDER=C:\\ecal"
         conn = ["FALCON=1", "DSP=1"] if a.falcon_mode else ["GATE=127.0.0.1", "GATEPORT=%d" % bg.GW]
         heap = ["HEAPKB=%d" % a.heapkb] if a.heapkb else []
-        lines[i + 1:i + 1] = ["START=20", "SYNC_OPEN=0", "SYNC_CLOSED=1", "LOG=1"] + heap + conn
+        # (the program syncs as its window opens, the accessory in the background)
+        sync = ["SYNC_OPEN=1"] if a.prg else ["START=20", "SYNC_OPEN=0", "SYNC_CLOSED=1"]
+        lines[i + 1:i + 1] = sync + ["LOG=1"] + heap + conn
         with open(os.path.join(hd, "ecal.inf"), "w", newline="") as f:
             f.write("\r\n".join(lines))
         if a.falcon_mode:
@@ -217,12 +236,15 @@ def main():
         print("the server has %d calendars of %d events (%d), the Atari none of them yet" %
               (a.cals, a.events, total))
 
-        shutil.copy(machines.ci_path(bg.PROF, "ecal.acc"), os.path.join(hd, "ecal.acc"))
+        if a.prg:
+            shutil.copy(machines.ci_path(a.bin, "ecal.prg"), os.path.join(folder, "ecal.prg"))
+        else:
+            shutil.copy(machines.ci_path(a.bin, "ecal.acc"), os.path.join(hd, "ecal.acc"))
         for boot in range(a.boots):
             # until the round's end is logged, or the time is up
             logf = machines.ci_path(folder, "ecal.log")
             before = open(logf, "rb").read().count(b"memory:") if os.path.exists(logf) else 0
-            r = rig.Rig(work, a.machine, network=True, auto=None)
+            r = rig.Rig(work, a.machine, network=True, auto="C:\\ecal\\ecal.prg" if a.prg else None)
             t0 = time.time()
             while time.time() - t0 < secs:
                 time.sleep(15)
@@ -264,6 +286,9 @@ def main():
     inf = open(machines.ci_path(hd, "ecal.inf"), "rb").read().decode("latin-1")
     mk = re.search(r"^MEMKB=(\d+)", inf, re.M)
     check("MEMKB= written to ECAL.INF for the next start", bool(mk and int(mk.group(1)) > 0))
+    if a.all:
+        check("every event in the cache (%d of %d)" % (kept, total), kept >= total)
+        check("no answer called damaged", "damaged" not in log)
     crash = [os.path.join(d, f) for d, _, fs in os.walk(hd) for f in fs if f.lower() == "crash.log"]
     check("no crash (CRASH.LOG)", not crash)
     print("mem test:", "all passed" if not fails else "%d failed" % len(fails))
