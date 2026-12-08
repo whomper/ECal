@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 AERA | Erez Yaary
 """run.py WORK PRG [--copy FILE ...] [--depth 32] [--size 800x600] [--display :94]
-          [--wait S] [--steps "..."] [--cnf LINE ...]
+          [--wait S] [--steps "..."] [--cnf LINE ...] [--expect TEXT ...]
 
 The regression gate's row 5 (decided 8 Dec 2026, in place of MiNT + XaAES on
 Hatari's TT): an Atari GEM program on a graphics card's screen, deeper than
@@ -33,6 +33,9 @@ xdotool, coordinates the Atari screen's (the window is the screen, 1:1):
   until TEXT [S]    wait (default 120 s) for TEXT in aranym.log; the run fails when it doesn't come
 --wait S    without --steps: run S seconds (default 60); with --steps: S seconds before the first step
 --cnf       a line of its own in XAAES.CNF before the run line
+--expect    a line the run must have logged in aranym.log by its end (the program's own
+            "quit" line, say): MiNT shows a program's bus error in an XaAES alert, which
+            reaches no log, so without it such a run reads as passed (EPDF, 8 Dec 2026)
 
 describe() names the configuration for a gate report. Needs aranym (apt install aranym), Xvfb, xdotool,
 ImageMagick's import and mtools; FreeMiNT's archive is fetch.py's, fVDI's files are in fvdi/.
@@ -278,6 +281,7 @@ def main():
     ap.add_argument("--wait", type=float)
     ap.add_argument("--steps")
     ap.add_argument("--cnf", action="append", default=[])
+    ap.add_argument("--expect", action="append", default=[])
     a = ap.parse_args()
     for tool in ("aranym", "mformat", "mcopy", "import", "xdotool", "Xvfb"):
         if shutil.which(tool) is None:
@@ -332,6 +336,9 @@ def main():
     for bad in ("BUS ERROR", "ADDRESS ERROR", "ILLEGAL INSTRUCTION", "PRIVILEGE VIOLATION"):
         if bad in text.upper():
             fails.append("the log says %s (%s)" % (bad.lower(), r.log))
+    for want in a.expect:
+        if want not in text:
+            fails.append("the log never says %r (%s): the program didn't end as it should" % (want, r.log))
     crash = [os.path.join(d, n) for d, _, ns in os.walk(os.path.join(work, "out")) for n in ns
              if n.lower() == "crash.log"]
     if crash:
