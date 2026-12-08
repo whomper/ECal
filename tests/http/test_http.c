@@ -274,6 +274,30 @@ static void t_eplay(void)
 	      strstr(sent[0], "Content-Type: application/json\r\nContent-Length: 37\r\n\r\n{\"Username\"") &&
 	      strstr(sent[0], "Authorization: MediaBrowser Client=\"EPlay\", Token=\"f00d\"\r\n"), "a POST's body and headers");
 
+	/* a POST of bytes (post_len): NULs and all, sent as they are (EBackup's pieces) */
+	{
+		static char bin[3000];
+		const char *hd;
+		HTTPREQ qb;
+		int i;
+		for (i = 0; i < (int)sizeof(bin); i++)
+			bin[i] = (char)(i * 7);		/* 0 and 255 among them */
+		reset();
+		script(0, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nsafe\n", -1);
+		memset(&qb, 0, sizeof(qb));
+		qb.url = "http://192.168.1.x:8980/v1/put?a=Falcon&p=C%3A%5CX";
+		qb.post = bin;
+		qb.post_len = sizeof(bin);
+		qb.ctype = "application/octet-stream";
+		sb_reset(&b);
+		check(http_request(&qb, &b, 1000, &rs, err, sizeof(err)) && rs.status == 200 && !strcmp(b.s, "safe\n"),
+		      "a POST of bytes answered");
+		hd = strstr(sent[0], "\r\n\r\n");
+		check(strstr(sent[0], "Content-Type: application/octet-stream\r\nContent-Length: 3000\r\n") && hd &&
+		      sentlen[0] == (hd + 4 - sent[0]) + (long)sizeof(bin) && !memcmp(hd + 4, bin, sizeof(bin)),
+		      "a POST of bytes: its length, and every byte after the head");
+	}
+
 	/* a POST redirected: 302 a GET, without the key on another host */
 	reset();
 	script(0, "HTTP/1.1 302 Found\r\nLocation: http://other.test/x\r\nContent-Length: 0\r\n\r\n", -1);

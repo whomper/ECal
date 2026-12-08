@@ -50,11 +50,9 @@ static int16_t q64(long k, int v)
 	return (int16_t) (x < 0 ? -((-x + 5000) / 10000) : (x + 5000) / 10000);
 }
 
-void tc_yuv_init(TC_YUV *t, const TC_FORM *f)
+void tc_yuv_sums(TC_YUV *t)
 {
-	int i, c, kept[3];
-	memset(t, 0, sizeof *t);
-	t->f = f;
+	int i;
 	for (i = 0; i < 256; i++) {
 		/* (Y's with half of a 64th's step: each sum >> 6 then rounds) */
 		t->y[i] = (int16_t) (q64(11644, i - 16) + 32);
@@ -65,6 +63,14 @@ void tc_yuv_init(TC_YUV *t, const TC_FORM *f)
 	}
 	for (i = 0; i < 1024; i++)
 		t->clip[i] = (uint8_t) (i < 384 ? 0 : i > 384 + 255 ? 255 : i - 384);
+}
+
+void tc_yuv_init(TC_YUV *t, const TC_FORM *f)
+{
+	int i, c, kept[3];
+	memset(t, 0, sizeof *t);
+	t->f = f;
+	tc_yuv_sums(t);
 	for (c = 0; c < 3; c++)
 		kept[c] = f->bits[c] < 8 ? f->bits[c] : 8;
 	for (i = 0; i < 288; i++) {

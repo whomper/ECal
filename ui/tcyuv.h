@@ -36,6 +36,8 @@ typedef struct {
 
 /* the tables for the screen f (tc_form's, kept by the caller as long as t is) */
 void tc_yuv_init(TC_YUV *t, const TC_FORM *f);
+/* the sums' tables alone (y, rv, gu, gv, bu, clip): tcyuv8.c's, for the pens */
+void tc_yuv_sums(TC_YUV *t);
 
 /* n pixels of a picture's row (line: its number from the top, the
    dither's row) made the screen's form at dst; y the row's luma, u and v
