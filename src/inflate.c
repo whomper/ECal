@@ -13,6 +13,8 @@
 #include <string.h>
 #include "inflate.h"
 
+int inflate_nomem;
+
 #define FAST 9				/* bits looked up at once */
 
 typedef struct {
@@ -153,7 +155,7 @@ static int codes(ST *s, const HUFF *lc, const HUFF *dc)
 			return -1;
 		if (sym < 256) {
 			if (o->len + 1 >= o->cap && !sb_room(o, 4096))
-				return -1;
+				return inflate_nomem = 1, -1;
 			o->s[o->len++] = (char)sym;
 			continue;
 		}
@@ -174,7 +176,7 @@ static int codes(ST *s, const HUFF *lc, const HUFF *dc)
 			return -1;
 		/* the copy may overlap itself: byte by byte, after making room */
 		if (!sb_room(o, len))
-			return -1;
+			return inflate_nomem = 1, -1;
 		{
 			char *p = o->s + o->len, *q = p - dist;
 			long k;
@@ -268,7 +270,7 @@ static int stored(ST *s)
 	if ((n ^ 0xffff) != nn || (unsigned long)(s->end - s->in) < n)
 		return -1;
 	if (!sb_add(s->out, (const char *)s->in, n))
-		return -1;
+		return inflate_nomem = 1, -1;
 	s->in += n;
 	return 0;
 }
@@ -277,6 +279,7 @@ int inflate_raw(const unsigned char *in, long n, SBUF *out)
 {
 	ST s;
 	int last;
+	inflate_nomem = 0;
 	memset(&s, 0, sizeof(s));
 	s.in = in;
 	s.end = in + n;
@@ -298,6 +301,7 @@ int inflate_gzip(const unsigned char *in, long n, SBUF *out)
 {
 	const unsigned char *p = in, *end = in + n;
 	int flg;
+	inflate_nomem = 0;
 	if (n < 18 || p[0] != 0x1f || p[1] != 0x8b || p[2] != 8)
 		return 0;
 	flg = p[3];
@@ -317,14 +321,27 @@ int inflate_gzip(const unsigned char *in, long n, SBUF *out)
 			;
 	if (flg & 2)				/* FHCRC */
 		p += 2;
-	if (p >= end)
+	if (p >= end || end - p < 8)
 		return 0;
+	{
+		/* the unpacked size, from the trailer (ISIZE): room for it all at
+		   once, not grown by doubling, where a block twice as big as
+		   the last is wanted while that one is still held (on a 4 MB
+		   machine a large calendar's answer ran out of memory so).
+		   Only a size the packed data can hold (DEFLATE packs 1032 to 1
+		   at most); without the room the unpacking grows as before */
+		unsigned long isize = end[-4] | ((unsigned long)end[-3] << 8) | ((unsigned long)end[-2] << 16) |
+				      ((unsigned long)end[-1] << 24);
+		if (isize && isize / 1032 <= (unsigned long)n)
+			sb_reserve(out, (long)isize);
+	}
 	return inflate_raw(p, end - p - 8, out);
 }
 
 /* "deflate" in HTTP is zlib's wrapper around raw DEFLATE (usually) */
 int inflate_zlib(const unsigned char *in, long n, SBUF *out)
 {
+	inflate_nomem = 0;
 	if (n > 6 && (in[0] & 0x0f) == 8 && ((in[0] << 8) | in[1]) % 31 == 0)
 		return inflate_raw(in + 2, n - 6, out);
 	return inflate_raw(in, n, out);

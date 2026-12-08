@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 #include "ctime.h"
 #include "tz.h"
 #include "ics.h"
@@ -1204,7 +1206,90 @@ static void test_inflate(void)
 	sb_reset(&o);
 	bad[0] = 0;
 	CHECK(!inflate_gzip(bad, sizeof(bad), &o));		/* not gzip */
+	CHECK(!inflate_nomem);
+	sb_reset(&o);
+	memcpy(bad, gz_v, sizeof(bad));
+	CHECK(!inflate_gzip(bad, sizeof(bad) / 2, &o) && !inflate_nomem);	/* cut short: damaged */
+	sb_reset(&o);
+	CHECK(inflate_gzip(gz_v, sizeof(gz_v), &o) && o.cap == o.len + 1);	/* room once, the trailer's size */
 	sb_free(&o);
+}
+
+/* fixed-Huffman DEFLATE of n zero bytes: a literal 0, then copies of 258
+   at distance 1, in gzip with its trailer (decided 8 Dec 2026: a large
+   answer that ran out of memory was called damaged) */
+static unsigned char *gz_zeros(long n, long *len)
+{
+	long cap = n / 258 * 2 + 64, i, copies = (n - 1) / 258, rest = (n - 1) % 258;
+	unsigned char *b = calloc(1, cap);
+	unsigned long acc = 0;
+	int nb = 0;
+	long k = 10;
+#define PUT(v, w) do { unsigned long v_ = (v); int w_ = (w); while (w_--) { acc |= (v_ & 1) << nb++; v_ >>= 1; \
+		if (nb == 8) { b[k++] = (unsigned char)acc; acc = 0; nb = 0; } } } while (0)
+#define CODE(c, w) do { unsigned long r_ = 0; int i_; for (i_ = 0; i_ < (w); i_++) r_ |= (((c) >> i_) & 1) << ((w) - 1 - i_); PUT(r_, w); } while (0)
+	b[0] = 0x1f; b[1] = 0x8b; b[2] = 8;
+	PUT(1, 1);			/* the last block */
+	PUT(1, 2);			/* fixed codes */
+	CODE(0x30, 8);			/* literal 0 */
+	for (i = 0; i < copies; i++) {
+		CODE(0xc5, 8);		/* length 258 (285) */
+		CODE(0, 5);		/* distance 1 */
+	}
+	for (i = 0; i < rest; i++)
+		CODE(0x30, 8);
+	CODE(0, 7);			/* end of block */
+	if (nb)
+		b[k++] = (unsigned char)acc;
+	k += 4;				/* CRC: not checked */
+	b[k++] = (unsigned char)n; b[k++] = (unsigned char)(n >> 8);
+	b[k++] = (unsigned char)(n >> 16); b[k++] = (unsigned char)(n >> 24);
+#undef PUT
+#undef CODE
+	*len = k;
+	return b;
+}
+
+#ifdef __SANITIZE_ADDRESS__
+/* a failed allocation answered with NULL, as on the Atari, not an abort */
+const char *__asan_default_options(void);
+const char *__asan_default_options(void) { return "allocator_may_return_null=1"; }
+#endif
+
+/* an answer bigger than the memory there is: "too big for this Atari's
+   memory", not "damaged" (inflate_nomem); within the memory, it unpacks */
+static void test_inflate_memory(void)
+{
+	long len;
+	unsigned char *z = gz_zeros(1000001L, &len);
+	SBUF o;
+	pid_t pid;
+	int st = 0;
+	sb_init(&o);
+	CHECK(inflate_gzip(z, len, &o) && o.len == 1000001L && o.s[0] == 0 && o.s[o.len - 1] == 0);
+	sb_free(&o);
+	free(z);
+	z = gz_zeros(256L * 1048576L, &len);
+	fflush(stdout);
+	pid = fork();
+	if (!pid) {
+		/* 64 MB of address space more than now: the 256 MB can't fit */
+		struct rlimit rl;
+		FILE *f = fopen("/proc/self/statm", "r");
+		unsigned long pages = 0;
+		if (f) {
+			if (fscanf(f, "%lu", &pages) != 1)
+				pages = 0;
+			fclose(f);
+		}
+		rl.rlim_cur = rl.rlim_max = pages * (unsigned long)sysconf(_SC_PAGESIZE) + 64UL * 1048576UL;
+		setrlimit(RLIMIT_AS, &rl);
+		sb_init(&o);
+		_exit(inflate_gzip(z, len, &o) ? 1 : inflate_nomem ? 0 : 2);
+	}
+	waitpid(pid, &st, 0);
+	CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+	free(z);
 }
 
 int main(void)
@@ -1223,6 +1308,7 @@ int main(void)
 	test_xml();
 	test_urls();
 	test_inflate();
+	test_inflate_memory();
 	test_gone();
 	test_alarms();
 	printf("%d checks, %d failed\n", checks, fails);

@@ -514,7 +514,10 @@ static int exchange(const HTTPREQ *rq, const URL *u, const char *auth, HTTPRESP 
 				      : inflate_zlib((const unsigned char *)body->s + body_start, body->len - body_start, &plain);
 		if (!good) {
 			sb_free(&plain);
-			str_copy(err, "the server's compressed answer is damaged", errlen);
+			if (inflate_nomem)
+				snprintf(err, errlen, "the answer from %s is too big for this Atari's memory", u->host);
+			else
+				str_copy(err, "the server's compressed answer is damaged", errlen);
 			ok = 0;
 		} else if (!body_start) {
 			/* the unpacked text takes the packed one's place: no copy,
