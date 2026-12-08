@@ -183,7 +183,7 @@ $(OBJDIR)/holdfront.elf: $(HOLDFRONT_OBJS) common/atari/link.ld
 $(OBJDIR)/holdfront.o: tests/hatari/holdfront.c common/atari/gem.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-PRGOBJS := $(filter-out $(OBJDIR)/dialog.o $(OBJDIR)/pad_dialog.o $(OBJDIR)/pad_texta.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepick.o $(OBJDIR)/gem_emu.o,$(OBJS)) $(OBJDIR)/dialog_cpu.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepickp.o $(OBJDIR)/gem_emu.o
+PRGOBJS := $(patsubst $(OBJDIR)/pad_dialog.o,$(OBJDIR)/pad_dialogp.o,$(filter-out $(OBJDIR)/dialog.o $(OBJDIR)/pad_texta.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepick.o $(OBJDIR)/gem_emu.o,$(OBJS))) $(OBJDIR)/dialog_cpu.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepickp.o $(OBJDIR)/gem_emu.o
 SHIPDIR := build
 ifneq ($(AESPROF),)
 ifneq ($(OBJDIR),$(SHIPDIR))

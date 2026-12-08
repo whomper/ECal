@@ -6,6 +6,6 @@
    by symbol against 2.59's ELF with common/tools/profpad.py). When
    text changes size again, size it again the same way. */
 #define PAD_NAME pad_text
-#define PAD_TEXT 226
+#define PAD_TEXT 130
 #define PAD_BSS 252
 #include "../common/atari/codepad.S"

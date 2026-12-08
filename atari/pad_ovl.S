@@ -6,6 +6,6 @@
    by symbol against 2.59's ELF with common/tools/profpad.py). When
    ovl changes size again, size it again the same way. */
 #define PAD_NAME pad_ovl
-#define PAD_TEXT 110
-#define PAD_BSS 252
+#define PAD_TEXT 132
+#define PAD_BSS 176
 #include "../common/atari/codepad.S"
