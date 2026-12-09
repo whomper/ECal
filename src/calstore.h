@@ -62,7 +62,7 @@ typedef struct {
 	char view_tz[40];	/* the zone times are shown in (time zone support) */
 	short tzsupport;	/* show and edit zones per event */
 	short falcon, dsp;	/* Direct connection: TLS here (TLS.OVL), RSA on the DSP */
-	char gate[64];		/* the Raspberry Pi gateway */
+	char gate[64];		/* the AERA Gateway */
 	unsigned short gateport;
 	short weekstart;	/* 0 Sunday, 1 Monday, 6 Saturday */
 	short h24;

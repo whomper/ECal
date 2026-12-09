@@ -162,33 +162,13 @@ that says what to type.
   reads names from it while EContact isn't loaded. It is off unless you
   tick it.
 - **Gateway**: how ECal reaches the servers:
-  - **Through the Gateway**: the Gateway's address (`PI_IP`) and port 8180. Any Atari
-    can use it, and a Falcon can too, to save time. Set the Gateway up on a
-    Raspberry Pi from AERA-Gateway's own repository, typing on it. On a new Raspberry Pi, every
-    AERA gateway for your Atari in one line, ECal's among them (e-mail's
-    only with `--mail`):
+  - **Through the Gateway**: the AERA Gateway's address (`GATEWAY_IP`) and port 8180. Any Atari
+    can use it, and a Falcon can too, to save time. Set up the AERA Gateway as
+    [its own page](https://github.com/whomper/AERA-Gateway#readme) says, with ECal's gateway
+    (`dav`) among those it runs, and allow only your Atari's address. To check it:
+    http://GATEWAY_IP:8180/ in a browser.
 
-    ```
-    sudo apt install -y git && git clone https://github.com/whomper/AERA-Gateway ~/AERA-Gateway && ~/AERA-Gateway/update-pi.sh --allow ATARI_IP
-    ```
-
-    Or step by step, only ECal's:
-
-    ```
-    sudo apt install -y git                  (Raspberry Pi OS Lite only)
-    git clone https://github.com/whomper/AERA-Gateway
-    cd AERA-Gateway
-    ./update-pi.sh
-    sudo gateway/aera-gateway install dav --allow ATARI_IP
-    ```
-
-    `ATARI_IP` is the Atari's address: only it may use the Gateway.
-    - To update it: `cd ~/AERA-Gateway && ./update-pi.sh`.
-    - To check it: `gateway/aera-gateway status` in that folder, or
-      http://PI_IP:8180/ in a browser.
-
-    Then type `PI_IP` and port 8180 here. See
-    [gateway/README.md](../gateway/README.md).
+    Then type `GATEWAY_IP` and port 8180 here.
   - **Direct connection** (TLS on this Atari, 68020 or better): ECal
     makes the secure connections itself. Needs a TT or Falcon, and
     `TLS.OVL`, `CACERT.PEM` and `ROOTS.DAT` in ECal's folder (on a

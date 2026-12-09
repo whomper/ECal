@@ -9,7 +9,7 @@
 #                   and common/tools/elf2tos.py writes the TOS header.
 #   make test       builds the calendar core for this computer and runs the
 #                   unit tests; `make itest` also syncs with a local CalDAV
-#                   server (Radicale) directly and through the Pi gateway.
+#                   server (Radicale) directly and through the AERA Gateway.
 #   make help       binary/ecal.hyp, the guide for ST-Guide (needs hcp:
 #                   common/tools/build-hcp.sh builds it)
 #   make dist       a release in dist/: ecal-x.y.zip and ecal-x.y-firebee.zip
@@ -233,7 +233,7 @@ $(OBJDIR)/%.o: common/ui/%.c $(HDRS) | $(OBJDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 # the stack, one size for every Atari: what the rigs measured (STACKFREE
 # with make STACKPROBE=1: 16.8 KB at most, a Direct connection's TLS
-# handshake on the Falcon; 14 KB syncing through the Pi on the 1 MB ST),
+# handshake on the Falcon; 14 KB syncing through the Gateway on the 1 MB ST),
 # with room for STinG, whose calls run on it; 48 KB left a 1 MB ST's
 # desktop none
 STACK   ?= 24576

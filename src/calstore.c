@@ -2951,7 +2951,7 @@ static int sync_subscription(CALENDAR *c, int force)
 	memset(&fs, 0, sizeof(fs));
 	fs.path = tmp;
 	sb_init(&fs.b);
-	/* the Pi gateway trims big feeds to this window for small Ataris */
+	/* the AERA Gateway trims big feeds to this window for small Ataris */
 	snprintf(hdr, sizeof(hdr), "Accept: text/calendar, */*\r\nX-Calendar-Window: %04d%02d%02d-%04d%02d%02d\r\n",
 		 a.year, a.mon, a.day, b.year, b.mon, b.day);
 	if (!force && pf_exists(path)) {

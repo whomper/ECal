@@ -8,7 +8,7 @@
  *   cal-cli DIR caldav NAME URL USER PASS    add a CalDAV account and sync it
  *   cal-cli DIR subscribe URL [NAME]          add a subscription and fetch it
  *   cal-cli DIR local NAME                    an On My Atari calendar
- *   cal-cli DIR gateway HOST PORT             go through the Pi gateway
+ *   cal-cli DIR gateway HOST PORT             go through the AERA Gateway
  *   cal-cli DIR falcon 0|1                    TLS here (CACERT=path for the roots)
  *   cal-cli DIR zone HOME [VIEW]              time zones
  *   cal-cli DIR sync [force|again]            again: every event fetched anew

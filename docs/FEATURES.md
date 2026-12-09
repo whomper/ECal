@@ -69,7 +69,7 @@ Falcon, TT:  Atari (ECAL.ACC + TLS.OVL: TLS 1.2, RSA, curves on the DSP) -------
              (a Direct connection; or through the Gateway, as an ST)
 ```
 
-- **Through the Gateway.** `gateway/ecalgate.py` on a Raspberry Pi takes the Atari's requests and makes the
+- **Through the Gateway.** the AERA Gateway (`ecalgate.py`) takes the Atari's requests and makes the
   HTTPS connections. It also does what an 8 MHz machine finds hard: it unpacks compressed answers,
   keeps connections to the servers open, and cuts multi-megabyte subscription feeds down to the months
   you keep. Any Atari can use it, a Falcon too, to save time.

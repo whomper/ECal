@@ -5,7 +5,7 @@
 # feed, with cal-cli (the same calstore/CalDAV/HTTP/TLS code as the Atari):
 #
 #   tests/integration.sh             plain HTTP, straight to the server
-#   GATEWAY=1 tests/integration.sh   through the Pi gateway (ecalgate.py)
+#   GATEWAY=1 tests/integration.sh   through the AERA Gateway (ecalgate.py)
 #   GZIP=1 tests/integration.sh      through a proxy that answers like iCloud
 #                                    (HTTP/1.1 kept open, gzip); with FALCON=1 too
 #   FALCON=1 tests/integration.sh    Falcon mode: TLS in ECal itself,
