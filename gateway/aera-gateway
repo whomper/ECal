@@ -12,6 +12,7 @@ says how they are.
   sudo ./aera-gateway install pdf                           EConvert's and EPDF's converter (pdfgate)
   sudo ./aera-gateway install translate                     translation for the apps (translategate)
   sudo ./aera-gateway install radio                         EPlay's web radio (radiogate)
+  sudo ./aera-gateway install update                        EUpdate's way to GitHub on an ST (updategate)
   sudo ./aera-gateway install dash                          the dashboard, http://GATEWAY:8888/ (dashgate)
   sudo ./aera-gateway install claude --network --atari ATARI_IP
                                                             ClaudeST's bridge (claude-st)
@@ -22,6 +23,9 @@ says how they are.
   aera-gateway status               what runs, on which ports, with which settings
   sudo ./aera-gateway remove SERVICE
   sudo ./aera-gateway set-key       a new claude.ai session key for ClaudeST
+  sudo ./aera-gateway auto-update --every HOURS
+                                    look for a new release every HOURS (1-168) and
+                                    install it (update-pi.sh --if-new); --off stops it
 
 `aera-gateway install SERVICE --help` lists a service's settings. Run
 install again to change some of them: the others stay as they are.
@@ -34,6 +38,7 @@ the new one answers.
 
 import argparse
 import contextlib
+import errno
 import getpass
 import glob
 import grp
@@ -50,7 +55,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "1.56"                         # AERA-Gateway's release: the Release workflow tags it vX.Y
+VERSION = "1.88"                         # AERA-Gateway's release: the Release workflow tags it vX.Y
 HERE = os.path.dirname(os.path.realpath(__file__))
 PROG = sys.argv[0] if sys.argv[0].endswith("aera-gateway") else "aera-gateway"   # as typed, for advice
 OPT = "/opt/aera-gateway"                   # the gateways' code on the Pi
@@ -58,9 +63,18 @@ UNITS = "/etc/systemd/system"
 OLD_BIN = "/usr/local/bin"                  # where the apps' own install.sh put them
 FILES = ("aeragate.py", "emailgate.py", "ecalgate.py", "eftpgate.py", "webgate.py", "pdfgate.py",
          "translategate.py", "translatelangs.py", "translateclient.py", "translate-phrases.tsv", "translate-languages.tsv",
-         "radiogate.py", "dashgate.py")
+         "radiogate.py", "updategate.py", "dashgate.py", "dashadmin.py", "library.py", "word.py", "wordconv.py", "videogate.py",
+         "backupgate.py")
 EXT = "webgate-ext"                         # webgate's browser extension, a folder next to them
 HOME_NETS = ("192.168.0.0/16", "172.16.0.0/12", "10.0.0.0/8")
+# the Docker image (docker/Dockerfile) is made by this installer's own
+# recipes, as on a Pi (decided 6 Dec 2026): AERA_GATEWAY_IMAGE=1 while it is
+# built, with no systemd running. The units are written and enabled
+# (SYSTEMD_OFFLINE), nothing is started or waited for, and what depends on
+# the computer it will run on (the memory, translate's languages) is left
+# to its first start, where docker/aera-gateway-docker installs each
+# service again with the compose file's settings, systemd running.
+IMAGE = os.environ.get("AERA_GATEWAY_IMAGE") == "1"
 
 
 class Failed(Exception):
@@ -86,6 +100,8 @@ class Pi:
     def run(self, *cmd, check=True, out="show", errors=True, input=None):
         """out: "show" it, "hide" it or "keep" it (returned); a program that
         isn't there fails as a shell's would (127), not with a traceback"""
+        if IMAGE and cmd[:1] == ("systemctl",) and "--now" in cmd:
+            cmd = tuple(c for c in cmd if c != "--now")     # (enabled; nothing runs while it is built)
         try:
             r = subprocess.run(cmd, input=input, universal_newlines=True,
                                stdout={"show": None, "hide": subprocess.DEVNULL, "keep": subprocess.PIPE}[out],
@@ -127,6 +143,10 @@ class Pi:
             return (getpass.getpass(prompt) if secret else input(prompt)).strip()
         except EOFError:
             return ""
+
+    def stdin_line(self):
+        """a line from stdin, when it isn't a terminal (a script's)"""
+        return sys.stdin.readline().rstrip("\n")
 
     def sleep(self, s):
         time.sleep(s)
@@ -173,8 +193,20 @@ class Pi:
     def makedirs(self, p):
         os.makedirs(self.path(p), exist_ok=True)
 
+    def owner(self, p):
+        """(user, group) that own p, by name"""
+        st = os.stat(self.path(p))
+        return pwd.getpwuid(st.st_uid).pw_name, grp.getgrgid(st.st_gid).gr_name
+
     def rename(self, a, b):
-        os.rename(self.path(a), self.path(b))
+        try:
+            os.rename(self.path(a), self.path(b))
+        except OSError as e:
+            # a folder from a Docker image's layer can't be renamed in the
+            # container (overlayfs: EXDEV): copied, then removed
+            if e.errno != errno.EXDEV:
+                raise
+            shutil.move(self.path(a), self.path(b))
 
     def remove(self, p):
         with contextlib.suppress(FileNotFoundError):
@@ -240,6 +272,8 @@ def listening(pi, port):
 
 def up(pi, name, ports, wait=10):
     """Is the service running, and listening on all its ports, twice in a row?"""
+    if IMAGE:
+        return True             # (built, not started: the container's first start starts it)
     steady = 0
     for _ in range(wait * 2):
         pi.sleep(0.5)
@@ -291,6 +325,70 @@ def load(src, script):
 
 
 TRANSLATE_GROUP = "aera-translate"       # who may use translategate's local socket
+# Word files made PDFs by LibreOffice (decided 3 Dec 2026): aera-word, two
+# sockets (one for a document someone waits for, one for the Library's
+# background work at the lowest priority), its users in this group
+WORD_GROUP = "aera-word-users"
+WORD_USER = "aera-wordconv"             # the conversions' user (systemd's DynamicUser)
+WORD_UNITS = ("aera-word", "aera-word-bg")
+WORD_PACKAGES = ("libreoffice-writer-nogui", "fonts-crosextra-carlito", "fonts-crosextra-caladea",
+                 "fonts-liberation2")
+
+
+def join_word(pi, user):
+    """user (pdfgate, eftpgate) may use aera-word's sockets"""
+    if not pi.ok("getent", "group", WORD_GROUP):
+        pi.run("groupadd", "--system", WORD_GROUP)
+    pi.run("usermod", "-a", "-G", WORD_GROUP, user)
+
+
+def word_units(bg):
+    """(aera-word's socket unit, its service): one LibreOffice a connection,
+    as a user of its own, with no network and nothing of the Pi's to write
+    but its own state; bg: at the lowest priority"""
+    name = WORD_UNITS[1 if bg else 0]
+    socket_unit = "\n".join([
+        "[Unit]", "Description=aera-word's socket: Word files made PDFs%s" %
+        (" (the Library's background work)" if bg else ""), "",
+        "[Socket]", "ListenStream=/run/%s.sock" % name, "Accept=yes",
+        "SocketUser=root", "SocketGroup=" + WORD_GROUP, "SocketMode=0660", "MaxConnections=4",
+        "RemoveOnStop=yes", "",
+        "[Install]", "WantedBy=sockets.target", ""])
+    service = ["[Unit]", "Description=aera-word: one Word file made a PDF by LibreOffice", "",
+               "[Service]",
+               "ExecStart=/usr/bin/python3 %s/wordconv.py" % OPT,
+               "StandardInput=socket", "StandardOutput=socket", "StandardError=journal",
+               "DynamicUser=yes", "User=" + WORD_USER, "StateDirectory=aera-word",
+               "RuntimeMaxSec=150", "MemoryMax=768M", "TasksMax=128",
+               "PrivateNetwork=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+               "ProtectSystem=strict", "ProtectHome=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
+               "ProtectControlGroups=yes", "NoNewPrivileges=yes", "LockPersonality=yes"]
+    if bg:
+        service += ["Nice=19", "IOSchedulingClass=idle", "CPUSchedulingPolicy=idle"]
+    return socket_unit, "\n".join(service + [""])
+
+
+def word_on(pi):
+    for bg, name in enumerate(WORD_UNITS):
+        socket_unit, service = word_units(bool(bg))
+        pi.write("%s/%s.socket" % (UNITS, name), socket_unit)
+        pi.write("%s/%s@.service" % (UNITS, name), service)
+    pi.run("systemctl", "daemon-reload")
+    for name in WORD_UNITS:
+        pi.run("systemctl", "enable", name + ".socket", out="hide")
+        pi.run("systemctl", "restart", name + ".socket", check=False)
+
+
+def word_off(pi):
+    """aera-word's units gone (LibreOffice and the fonts stay installed)"""
+    there = [n for n in WORD_UNITS if pi.exists("%s/%s.socket" % (UNITS, n))]
+    for name in there:
+        pi.run("systemctl", "disable", "--now", name + ".socket", check=False, out="hide", errors=False)
+        pi.remove("%s/%s.socket" % (UNITS, name))
+        pi.remove("%s/%s@.service" % (UNITS, name))
+        pi.remove("/run/%s.sock" % name)
+    if there:
+        pi.run("systemctl", "daemon-reload")
 
 
 def join_translate(pi, user):
@@ -473,7 +571,7 @@ class Mail(Gateway):
     def tell(self, ns, ip):
         imap, smtp, pop3 = (ns.ports.split(",") + ["110", "110"])[:3]
         lines = ["",
-                 "The gateway is running%s. In EMail's account dialog (Options > Accounts):" % (
+                 "The gateway is running%s. In EMail on the Atari, each account (Options > Accounts... > Edit):" % (
                      " for %s only" % ", ".join(ns.allow) if ns.allow else ""),
                  "",
                  "  Incoming:  IMAP   Server: %s   Port: %s" % (ip, imap)]
@@ -612,8 +710,8 @@ class Dav(Gateway):
     def tell(self, ns, ip):
         return "\n".join([
             "",
-            "ecalgate is running. In ECal and EContact on the Atari, Settings > Connection:",
-            "   Gateway:     %s" % ip,
+            "ecalgate is running. In ECal and EContact on the Atari, Options > Settings... > Gateway, Through the Gateway:",
+            "   Address:     %s" % ip,
             "   Port:        %s" % ns.port,
             "",
             "Check it from any browser on your network: http://%s:%s/" % (ip, ns.port)])
@@ -636,9 +734,42 @@ class Ftp(Gateway):
         ap.add_argument("--cafile", metavar="CA.PEM",
                         help="check FTPS servers against this CA instead of the Pi's roots (a NAS's own)")
         ap.add_argument("--no-cafile", dest="cafile", action="store_const", const="")
+        ap.add_argument("--library", metavar="DIR",
+                        help="the Library: the family's documents, kept in DIR on the Pi (USER library; "
+                             "needs pdf installed)")
+        ap.add_argument("--no-library", dest="library", action="store_const", const="")
+        ap.add_argument("--library-password", action="store_true",
+                        help="the Library behind this password (asked; from stdin in a script)")
+        ap.add_argument("--share", action="store_true", default=None,
+                        help="also share the Library's folder with the PCs and Macs on the home network "
+                             "(Samba, no password: anyone at home may open and change it)")
+        ap.add_argument("--no-share", dest="share", action="store_false")
+        ap.add_argument("--media", action="append", metavar="NAME=DIR",
+                        help="also share DIR (a media library's folder, Jellyfin's say) as NAME with the PCs "
+                             "and Macs at home, as the Library's share is; repeat for each; exactly these")
+        ap.add_argument("--no-media", action="store_true", help="the media folders' shares off")
         ap.add_argument("-v", "--verbose", action="store_true", default=None,
                         help="log every command (never the passwords)")
         ap.add_argument("--no-verbose", dest="verbose", action="store_false")
+
+    LIBRARY_PASSWORD = "/etc/aera-gateway/library-password"
+    # the Library's folder shared by Samba (decided 2 Dec 2026: the package,
+    # no password, read and write; the home network only, SMB2 or newer)
+    SMB_CONF = "/etc/samba/smb.conf"
+    SMB_BEFORE = "/etc/samba/smb.conf.before-aera"
+    SMB_OURS = "/etc/samba/.installed-by-aera-gateway"     # Samba came with the share: it goes off with it
+    SMB_MARK = "# AERA-Gateway: the Library shared on the home network"
+    # smbd after the network at boot, and started again should it stop (a
+    # share lost at each restart, 4 Dec 2026: smbd bound to the home interface
+    # alone had started before Wi-Fi had its address, and listened nowhere)
+    SMB_DROPIN = "/etc/systemd/system/smbd.service.d/aera-library.conf"
+    SHARE_USER = "aera-library"         # the share's guest, and the folder's owner while shared
+    # media folders shared the same way (decided 7 Dec 2026: Jellyfin's music
+    # and videos, managed from the PCs and Macs); what is written there is
+    # its folder's owner's, so the media server reads it as it reads the rest
+    MEDIA_MARK = "   comment = AERA media"
+    NOT_SHARED = re.compile(r"/(etc|usr|bin|sbin|lib|lib64|boot|proc|sys|dev|run|opt|var|root|tmp|snap)(/|$)")
+    SMB_PORT = "445"
 
     def parse(self, src, args):
         ns = super().parse(src, args)
@@ -657,12 +788,268 @@ class Ftp(Gateway):
             ns.cafile = os.path.abspath(o.cafile) if o.cafile else None
         if o.verbose is not None:
             ns.verbose = o.verbose
+        self.new_password = bool(o.library_password)
+        if o.library is not None:
+            d = os.path.abspath(o.library) if o.library else None
+            if d and (d == "/" or re.match(r"/(home|root|proc|sys|dev|boot|etc|usr|bin|sbin|lib|opt|run)(/|$)", d)):
+                raise Usage("--library: a folder of its own outside the system's and /home, e.g. /srv/library")
+            ns.library = d
+            if not d:
+                ns.library_password_file = None
+        if self.new_password and not ns.library:
+            raise Usage("--library-password: the Library first (--library DIR)")
+        self.want_share = o.share
+        if o.share and not ns.library:
+            raise Usage("--share: the Library first (--library DIR)")
+        self.want_media = {} if o.no_media else None
+        if o.media and o.no_media:
+            raise Usage("--media and --no-media: one or the other")
+        for v in o.media or []:
+            name, eq, d = v.partition("=")
+            name = name.strip()
+            if not eq or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}", name) or \
+                    name.lower() in ("library", "global", "homes", "printers", "print$", "ipc$"):
+                raise Usage("--media NAME=DIR: a name of letters and digits (32 at most, not Library), "
+                            "e.g. --media Music=/srv/music")
+            d = os.path.abspath(d) if d else ""
+            if not d or d == "/" or self.NOT_SHARED.match(d) or re.fullmatch(r"/home(/[^/]+)?/?", d):
+                raise Usage("--media %s: a folder of its own, not the system's nor a whole home folder" % v)
+            if self.want_media is None:
+                self.want_media = {}
+            if name.lower() in (n.lower() for n in self.want_media):
+                raise Usage("--media: %s twice" % name)
+            self.want_media[name] = d
+
+    def shared(self, pi):
+        """are the Gateway's shares (the Library's, the media folders') on?"""
+        return (pi.read(self.SMB_CONF) or "").startswith(self.SMB_MARK)
+
+    def library_shared(self, pi):
+        return self.shared(pi) and "\n[Library]\n" in pi.read(self.SMB_CONF)
+
+    def media_now(self, pi):
+        """{name: folder} of the media shares there are"""
+        if not self.shared(pi):
+            return {}
+        return dict(re.findall(r"^\[([^\]\n]+)\]\n%s\n   path = ([^\n]+)$" % re.escape(self.MEDIA_MARK),
+                               pi.read(self.SMB_CONF), re.M))
+
+    def prepare(self, pi, ns):
+        """the Library: aerapdf and its two built (pdf), its password
+        asked, and Samba for its share, before anything changes"""
+        self.ns, self.hash = ns, None
+        want = getattr(self, "want_share", None)
+        self.share = bool(ns.library) and (want if want is not None else self.library_shared(pi))
+        media = getattr(self, "want_media", None)
+        self.media = media if media is not None else self.media_now(pi)
+        self.media_owner = {}
+        for name, d in sorted(self.media.items()):
+            if not os.path.isdir(pi.path(d)):
+                raise Failed("--media %s=%s: there is no such folder on the Pi." % (name, d))
+            user, group = pi.owner(d)
+            if user == "root":
+                raise Failed("--media %s=%s: the folder is root's; share a folder of a user's (its files are "
+                             "written as its owner)." % (name, d))
+            self.media_owner[name] = (user, group)
+        if (self.share or self.media) and not pi.which("smbd"):
+            heading("Installing Samba, for the shares")
+            pi.run("apt-get", "update", "-qq")
+            pi.run("apt-get", "install", "-y", "-qq", "samba")
+            pi.write(self.SMB_OURS, "Samba was installed for the Gateway's shares: --no-share and --no-media "
+                                    "stop it.\n")
+        if not ns.library:
+            return
+        missing = [f for f in Pdf.PROGRAMS if not pi.exists("%s/%s" % (Pdf.PDF_DIR, f))]
+        if missing:
+            raise Failed("The Library needs EPDF's converter and its tools (%s): sudo %s install pdf, then this "
+                         "again." % (", ".join(missing), PROG))
+        if self.new_password:
+            if pi.tty():
+                pw = pi.ask("A password for the Library (input hidden): ", secret=True)
+                if pw and pw != pi.ask("The same again: ", secret=True):
+                    raise Failed("The two passwords differ: nothing was changed.")
+            else:
+                pw = pi.stdin_line()
+            if len(pw) < 8:
+                raise Failed("The Library's password needs 8 characters or more: nothing was changed.")
+            self.hash = load(HERE, "dashadmin.py").hash_password(pw)
+            ns.library_password_file = self.LIBRARY_PASSWORD
+
+    def unit(self, ns, keep):
+        text = super().unit(ns, keep)
+        if ns.library:
+            # (the Library's folder: eftpgate's to write, in a system that is otherwise read-only to it;
+            # what it makes there writable by the share's group too)
+            text = text.replace("NoNewPrivileges=yes", "ReadWritePaths=%s\nUMask=0002\nNoNewPrivileges=yes"
+                                % unit_word(ns.library), 1)
+        return text
+
+    def before_start(self, pi):
+        ns = self.ns
+        if not ns.library:
+            pi.remove(self.LIBRARY_PASSWORD)
+            self.samba(pi, None)
+            return
+        if self.hash:
+            pi.write(self.LIBRARY_PASSWORD, self.hash + "\n", 0o640, owner="root:eftpgate")
+        if pi.ok("getent", "group", WORD_GROUP):
+            join_word(pi, self.name)            # (the Library's Word files, through aera-word)
+        join_translate(pi, self.name)           # (a translated copy: translategate's local socket)
+        pi.makedirs(ns.library)
+        if not self.share:
+            pi.run("chown", "-R", "eftpgate:eftpgate", pi.path(ns.library))
+        self.samba(pi, ns.library if self.share else None)
+
+    def samba(self, pi, library):
+        """the shares as asked: the Library's (library: its folder), the
+        media folders'; none, Samba as it was"""
+        if library or self.media:
+            self.share_on(pi, library)
+        else:
+            self.share_off(pi)
+
+    def share_on(self, pi, folder):
+        """the shares on: the Library's folder (folder, or None) owned by the
+        share's own user (its guest), eftpgate in its group, both able to
+        write what the other made; each media folder as it is, written as
+        its owner"""
+        u = self.SHARE_USER
+        if pi.run("getent", "group", u, check=False, out="hide", errors=False).returncode != 0:
+            pi.run("groupadd", "--system", u)
+        if not pi.ok("id", u):
+            pi.run("useradd", "--system", "--no-create-home", "--home-dir", "/nonexistent", "--shell",
+                   "/usr/sbin/nologin", "--gid", u, u)
+        if folder:
+            pi.run("usermod", "-a", "-G", u, "eftpgate")
+            pi.run("chown", "-R", "%s:%s" % (u, u), pi.path(folder))
+            pi.run("chmod", "-R", "u+rwX,g+rwX", pi.path(folder))
+            pi.run("find", pi.path(folder), "-type", "d", "-exec", "chmod", "g+s", "{}", "+")
+        old = pi.read(self.SMB_CONF)
+        if old is not None and not old.startswith(self.SMB_MARK) and not pi.exists(self.SMB_BEFORE):
+            pi.write(self.SMB_BEFORE, old)
+        pi.makedirs("/etc/samba")
+        pi.write(self.SMB_CONF, self.smb_conf(pi, folder))
+        pi.makedirs(os.path.dirname(self.SMB_DROPIN))
+        pi.write(self.SMB_DROPIN, self.smb_dropin(pi))
+        pi.run("systemctl", "daemon-reload")
+        pi.run("systemctl", "disable", "--now", "nmbd.service", check=False, out="hide", errors=False)
+        pi.run("systemctl", "enable", "smbd.service", out="hide")
+        pi.run("systemctl", "restart", "smbd.service")
+
+    def share_off(self, pi):
+        """the share taken off (Samba's own settings back, if it had any);
+        the folder and the share's user stay"""
+        if not self.shared(pi):
+            return
+        if pi.exists(self.SMB_BEFORE):
+            pi.write(self.SMB_CONF, pi.read(self.SMB_BEFORE))
+            pi.remove(self.SMB_BEFORE)
+        else:
+            pi.remove(self.SMB_CONF)
+        if pi.exists(self.SMB_DROPIN):
+            pi.remove(self.SMB_DROPIN)
+            pi.run("systemctl", "daemon-reload")
+        if pi.exists(self.SMB_OURS) or not pi.exists(self.SMB_CONF):
+            # (Samba came for the share, its package's own example settings and all: off with it)
+            for u in ("smbd", "nmbd"):
+                pi.run("systemctl", "disable", "--now", u + ".service", check=False, out="hide", errors=False)
+        else:
+            pi.run("systemctl", "restart", "smbd.service", check=False, out="hide", errors=False)
+        if pi.have("ufw"):
+            for who in HOME_NETS:
+                pi.run("ufw", "delete", "allow", "from", who, "to", "any", "port", self.SMB_PORT, "proto", "tcp",
+                       check=False, out="hide", errors=False)
+        say("The Gateway's shares are off.")
+
+    def smb_dropin(self, pi):
+        """smbd after the network is up, and started again if it fails: no
+        step by hand after a restart, however slowly Wi-Fi comes"""
+        return "\n".join([
+            "# Written by aera-gateway install ftp --share (decided 4 Dec 2026): the Library's share",
+            "# back by itself after a restart.",
+            "[Unit]", "Wants=network-online.target", "After=network-online.target", "",
+            "[Service]", "Restart=on-failure", "RestartSec=5", ""])
+
+    def smb_conf(self, pi, folder):
+        return "\n".join([
+            self.SMB_MARK + " (decided 2 Dec 2026).",
+            "# Written by aera-gateway install ftp --share; --no-share or remove ftp takes it off.",
+            "[global]",
+            "   server string = AERA Gateway",
+            "   server role = standalone server",
+            "   workgroup = WORKGROUP",
+            "   # the home network only (guideline 7.3), by its addresses: smbd listens on every",
+            "   # address of the Pi's, so one that comes after it started (Wi-Fi slow at boot) is",
+            "   # served at once, without a restart (decided 4 Dec 2026)",
+            "   hosts allow = 127. 10. 172.16.0.0/255.240.0.0 192.168.",
+            "   hosts deny = ALL",
+            "   server min protocol = SMB2",
+            "   smb ports = %s" % self.SMB_PORT,
+            "   disable netbios = yes",
+            "   map to guest = Bad User",
+            "   guest account = %s" % self.SHARE_USER,
+            "   # no other share: no home folders, no printers",
+            "   load printers = no",
+            "   printing = bsd",
+            "   printcap name = /dev/null",
+            "   disable spoolss = yes",
+            "   # (who connected, never which files)",
+            "   log level = 0",
+            "   max log size = 1000",
+            ""] + (self.library_section(folder) if folder else []) + self.media_sections())
+
+    def media_sections(self):
+        out = []
+        for name, d in sorted(self.media.items()):
+            user, group = self.media_owner[name]
+            out += [
+                "[%s]" % name,
+                self.MEDIA_MARK,
+                "   path = %s" % d,
+                "   read only = no",
+                "   guest ok = yes",
+                "   guest only = yes",
+                "   # written as the folder's owner, readable by all: the media server reads it as the rest",
+                "   force user = %s" % user,
+                "   force group = %s" % group,
+                "   create mask = 0644",
+                "   force create mode = 0644",
+                "   directory mask = 0755",
+                "   force directory mode = 0755",
+                "   follow symlinks = no",
+                "   wide links = no",
+                ""]
+        return out
+
+    def library_section(self, folder):
+        return [
+            "[Library]",
+            "   comment = AERA Library",
+            "   path = %s" % folder,
+            "   read only = no",
+            "   guest ok = yes",
+            "   guest only = yes",
+            "   force user = %s" % self.SHARE_USER,
+            "   force group = %s" % self.SHARE_USER,
+            "   create mask = 0664",
+            "   force create mode = 0664",
+            "   directory mask = 2775",
+            "   force directory mode = 2775",
+            "   # the Library's own (variants, what is being stored, the trash): never through the share",
+            "   veto files = /.aera/",
+            "   follow symlinks = no",
+            "   wide links = no",
+            ""]
 
     def args(self, ns):
         out = ["--port", str(ns.port), "--pasv-ports", ns.pasv_ports or self.PASV] + super().args(ns)
         out += ["--allow-local"] if ns.allow_local else []
         out += ["--cafile", ns.cafile] if ns.cafile else []
         out += ["--state", ns.state] if ns.state != "/var/lib/eftpgate" else []
+        if ns.library:
+            out += ["--library", ns.library]
+            out += ["--library-password-file", ns.library_password_file] if ns.library_password_file else []
+            out += self.kept(ns, "library_other", "library_cache_mb")
         out += ["-v"] if ns.verbose else []
         return out + ns.extra
 
@@ -672,18 +1059,37 @@ class Ftp(Gateway):
     def open_ports(self, ns):
         return [str(ns.port), (ns.pasv_ports or self.PASV).replace("-", ":")]
 
+    def started(self, pi, ns):
+        if getattr(self, "share", False) or getattr(self, "media", None):
+            # (the share is for the PCs and Macs at home, not the Atari: the home network, not --allow)
+            firewall(pi, [self.SMB_PORT], None)
+
+    def after_remove(self, pi):
+        self.share_off(pi)
+
     def describe(self, ns):
-        return "servers at home %s%s" % ("allowed" if ns.allow_local else "refused",
-                                         ", CA " + ns.cafile if ns.cafile else "")
+        return "servers at home %s%s%s" % ("allowed" if ns.allow_local else "refused",
+                                           ", CA " + ns.cafile if ns.cafile else "",
+                                           ", the Library" if ns.library else "")
 
     def tell(self, ns, ip):
         return "\n".join([
             "",
-            "eftpgate is running. In EFTP on the Atari, Options > Settings > Secure:",
-            "   Gateway:     %s" % ip,
+            "eftpgate is running. In EFTP on the Atari, Options > Settings... > Gateway, Through the Gateway:",
+            "   Address:     %s" % ip,
             "   Port:        %s" % ns.port,
             "",
-            "Then give your FTPS and SFTP sites their real server names in File > Sites."])
+            "Then give your FTPS and SFTP sites their real server names in File > Sites."] +
+            (["", "The Library is in %s. In EPDF on the Atari, File > Open... shows it beside the drives" % ns.library,
+              "once the Gateway's address is set (EFTP: log in as library on this Gateway)."] if ns.library else
+             ["", "The Library (the family's documents, for EPDF) is off. To turn it on, after pdf:",
+              "   sudo %s install ftp --library /srv/library" % PROG]) +
+            (["", "It is shared with the PCs and Macs at home, without a password: anyone on the home",
+              "network can open and change it, at \\\\%s\\Library (Windows) or smb://%s/Library (Mac)."
+              % (ip, ip)] if getattr(self, "share", False) else []) +
+            (["", "Shared with the PCs and Macs at home, without a password, as the Library is:"] +
+             ["   %s (%s): \\\\%s\\%s or smb://%s/%s" % (n, d, ip, n, ip, n.replace(" ", "%20"))
+              for n, d in sorted(getattr(self, "media", {}).items())] if getattr(self, "media", None) else []))
 
 
 class Web(Gateway):
@@ -751,7 +1157,7 @@ class Web(Gateway):
     def prepare(self, pi, ns):
         """the Gateway's browser: enough memory (before anything changes), and its
         programs; and aerapens built"""
-        if ns.browser:
+        if ns.browser and not IMAGE:
             m = re.search(r"^MemTotal:\s+(\d+) kB", pi.read("/proc/meminfo") or "", re.M)
             if m and int(m.group(1)) // 1024 < self.MIN_MEMORY:
                 raise Failed("The Gateway's browser needs a Pi with 2 GB of memory or more; this one has %d MB.\n"
@@ -1105,8 +1511,8 @@ class Web(Gateway):
     def tell(self, ns, ip):
         return "\n".join([
             "",
-            "webgate is running. In EWeb on the Atari, Settings > Secure:",
-            "   Gateway:     %s" % ip,
+            "webgate is running. In EWeb on the Atari, Options > Settings... > Gateway, Through the Gateway:",
+            "   Address:     %s" % ip,
             "   Port:        %s" % ns.port,
             "",
             "Check it from any browser on your network: http://%s:%s/" % (ip, ns.port)])
@@ -1122,11 +1528,18 @@ class Pdf(Gateway):
     PDF_SRC = os.path.join(os.path.dirname(HERE), "pdf")
     PDF_DIR = "/opt/aera-gateway-pdf"
     built = None                            # this install's aerapdf, built in prepare() ("kept": as it is)
+    # aerapdf, and the Library's two (eftpgate --library): each page's text,
+    # and SITE EDIT's pages written as one (decided 1 Dec 2026)
+    PROGRAMS = ("aerapdf", "pdftext", "pdfedit")
     source = None                           # the sum of the pdf/ it is built from
 
     def options(self, ap):
         super().options(ap)
         ap.add_argument("--port", type=int, help="the port on the Pi (8380 is the default)")
+        ap.add_argument("--no-word", dest="no_word", action="store_true", default=None,
+                        help="no LibreOffice (about 300 MB): Word files aren't taken, nor shown in the Library")
+        ap.add_argument("--word", dest="no_word", action="store_false",
+                        help="Word files made PDFs by LibreOffice, installed here (the default)")
         ap.add_argument("-v", "--verbose", action="store_true", default=None, help="log every request")
         ap.add_argument("--no-verbose", dest="verbose", action="store_false")
 
@@ -1134,6 +1547,8 @@ class Pdf(Gateway):
         super().apply(ns, o)
         if o.port is not None:
             ns.port = o.port
+        if o.no_word is not None:
+            ns.no_word = o.no_word
         if o.verbose is not None:
             ns.verbose = o.verbose
 
@@ -1147,7 +1562,7 @@ class Pdf(Gateway):
         for top, dirs, files in sorted(os.walk(self.PDF_SRC)):
             dirs[:] = sorted(d for d in dirs if d != "build")
             for f in sorted(files):
-                if f != "aerapdf":
+                if f not in self.PROGRAMS:
                     path = os.path.join(top, f)
                     h.update(os.path.relpath(path, self.PDF_SRC).encode() + b"\0")
                     with open(path, "rb") as fh:
@@ -1155,10 +1570,19 @@ class Pdf(Gateway):
         return h.hexdigest()
 
     def prepare(self, pi, ns):
-        """aerapdf built from pdf/, unless the one there is from the same pdf/"""
+        """aerapdf built from pdf/, unless the one there is from the same pdf/;
+        LibreOffice and the fonts Word's documents are laid out in, unless
+        --no-word"""
+        self.ns = ns
+        if not ns.no_word:
+            need = [pkg for pkg in WORD_PACKAGES if not pi.ok("dpkg", "-s", pkg)]
+            if need:
+                heading("Installing LibreOffice and its fonts, for Word files (about 300 MB)")
+                pi.run("apt-get", "update", "-qq")
+                pi.run("apt-get", "install", "-y", "-qq", "--no-install-recommends", *need)
         self.built = None
         self.source = self.pdf_sum()
-        if pi.exists(self.PDF_DIR + "/aerapdf") and \
+        if all(pi.exists("%s/%s" % (self.PDF_DIR, f)) for f in self.PROGRAMS) and \
                 (pi.read(self.PDF_DIR + "/BUILT") or "").strip() == self.source:
             self.built = "kept"
             return
@@ -1169,9 +1593,9 @@ class Pdf(Gateway):
             pi.run("apt-get", "install", "-y", "-qq", *need)
         heading("Building aerapdf: this takes a few minutes on a Pi")
         tmp = tempfile.mkdtemp(prefix="aerapdf-")
-        shutil.copytree(self.PDF_SRC, os.path.join(tmp, "pdf"), ignore=shutil.ignore_patterns("aerapdf", "build"))
+        shutil.copytree(self.PDF_SRC, os.path.join(tmp, "pdf"), ignore=shutil.ignore_patterns("build", *self.PROGRAMS))
         if pi.run("make", "-s", "-C", os.path.join(tmp, "pdf"), check=False).returncode != 0 or \
-                not os.path.isfile(os.path.join(tmp, "pdf", "aerapdf")):
+                not all(os.path.isfile(os.path.join(tmp, "pdf", f)) for f in self.PROGRAMS):
             shutil.rmtree(tmp, ignore_errors=True)
             raise Failed("aerapdf didn't build (see above): pdfgate isn't installed.")
         self.built = tmp
@@ -1179,8 +1603,15 @@ class Pdf(Gateway):
     def before_start(self, pi):
         """aerapdf, its fonts and which EPDF it is from, in place before
         pdfgate starts; translategate's socket open to it (aerapdf's
-        translator)"""
+        translator); aera-word's units, or none with --no-word"""
         join_translate(pi, self.name)
+        if self.ns.no_word:
+            word_off(pi)
+        else:
+            join_word(pi, self.name)
+            if pi.ok("id", "eftpgate"):
+                join_word(pi, "eftpgate")      # (the Library's Word files)
+            word_on(pi)
         if not self.built or self.built == "kept":
             self.built = None
             return
@@ -1188,7 +1619,8 @@ class Pdf(Gateway):
             pdf = os.path.join(self.built, "pdf")
             pi.rmtree(self.PDF_DIR + "/fonts")
             pi.makedirs(self.PDF_DIR + "/fonts")
-            pi.copy(os.path.join(pdf, "aerapdf"), self.PDF_DIR + "/aerapdf", 0o755)
+            for f in self.PROGRAMS:
+                pi.copy(os.path.join(pdf, f), "%s/%s" % (self.PDF_DIR, f), 0o755)
             for f in sorted(glob.glob(os.path.join(pdf, "epdf", "third_party", "liberation", "fonts", "*.ttf"))):
                 pi.copy(f, "%s/fonts/%s" % (self.PDF_DIR, os.path.basename(f)), 0o644)
             with open(os.path.join(pdf, "EPDF")) as fh:
@@ -1200,11 +1632,13 @@ class Pdf(Gateway):
 
     def after_remove(self, pi):
         pi.rmtree(self.PDF_DIR)
+        word_off(pi)
 
     def args(self, ns):
         out = ["--port", str(ns.port)] + super().args(ns)
         out += self.kept(ns, "aerapdf", "fonts", "source", "max_mb", "time", "memory_mb", "jobs", "tmp",
                          "translator")
+        out += ["--no-word"] if ns.no_word else []
         out += ["-v"] if ns.verbose else []
         return out + ns.extra
 
@@ -1214,8 +1648,8 @@ class Pdf(Gateway):
     def tell(self, ns, ip):
         return "\n".join([
             "",
-            "pdfgate is running. In EConvert and EPDF on the Atari, Gateway mode, Through the Gateway:",
-            "   Gateway:     %s" % ip,
+            "pdfgate is running. In EConvert and EPDF on the Atari, Options > Settings... > Gateway, Through the Gateway:",
+            "   Address:     %s" % ip,
             "   Port:        %s" % ns.port,
             "",
             "Check it from any browser on your network: http://%s:%s/version" % (ip, ns.port)])
@@ -1325,6 +1759,8 @@ class Translate(Gateway):
             pi.rmtree(self.VENV)
             pi.run("python3", "-m", "venv", venv)
             pi.run(venv + "/bin/pip", "install", "-q", *self.PIP)
+        if IMAGE:
+            return              # (the languages: at the container's first start, into its /data)
         have = {os.path.basename(os.path.dirname(f))
                 for f in glob.glob(pi.path(self.MODELS) + "/*/metadata.json")}
         want = self.languages or sorted({c for p in have for c in p.split("_")}) or self.LANGUAGES.split(",")
@@ -1359,6 +1795,8 @@ class Translate(Gateway):
         return self.arch(pi) in ("", "aarch64", "arm64", "x86_64")
 
     def memory_ok(self, pi):
+        if IMAGE:
+            return True         # (the computer it runs on: its first start checks)
         mb = self.memory(pi)
         return mb is None or mb >= self.MIN_MEMORY
 
@@ -1419,10 +1857,11 @@ class Translate(Gateway):
     def tell(self, ns, ip):
         return "\n".join([
             "",
-            "translategate is running%s. In the apps on the Atari, Translate:" % (
+            "translategate is running%s. For Translate in EMail, EPDF and EWeb, in each app's" % (
                 "" if ns.engine == "argos" else " (engine: %s)" % ns.engine),
-            "   Gateway:  %s" % ip,
-            "   Port:     %s" % ns.port,
+            "Options > Settings... > Gateway, Through the Gateway:",
+            "   Address:     %s" % ip,
+            "   Port:        %s" % ns.port,
             "",
             "Check it from any browser on your network: http://%s:%s/status" % (ip, ns.port)])
 
@@ -1471,27 +1910,261 @@ class Radio(Gateway):
     def tell(self, ns, ip):
         return "\n".join([
             "",
-            "radiogate is running. In EPlay on the Atari, web radio through the Gateway:",
-            "   Gateway:     %s" % ip,
+            "radiogate is running. In EPlay on the Atari, Options > Settings... > Gateway, Through the Gateway:",
+            "   Address:     %s" % ip,
             "   Port:        %s" % ns.port,
             "",
             "Check it from any browser on your network: http://%s:%s/version" % (ip, ns.port)])
 
 
-class Dash(Gateway):
-    """dashgate: the Gateway's dashboard, for a browser on the home network
-    (decided 10 Nov 2026): what runs, the connections, the settings. The
-    gateways tell it through aeragate on its socket, in its RuntimeDirectory."""
-    key, name, script = "dash", "dashgate", "dashgate.py"
-    title = "The Gateway's dashboard, for a browser on the home network"
-    removed = "dashgate removed."
+class Video(Gateway):
+    """videogate: videos for EVideo, each frame in the Atari's own form
+    (EVideo's video/: videogate.py, aeravid.c, tools/sync-video.sh;
+    decided 5 Dec 2026, port 8780). yt-dlp finds a video's streams, ffmpeg
+    decodes them, aeravid (built here from aeravid.c) makes the frames.
+    yt-dlp is its standalone build and Deno its JavaScript (for YouTube),
+    both in BIN, checked against their makers' sums when installed and kept
+    current by a daily timer as a user of their own, with no Gateway release
+    (decided 5 Dec 2026)"""
+    key, name, script = "video", "videogate", "videogate.py"
+    title = "Video for EVideo on the Atari (frames in the Atari's own form)"
+    removed = "videogate removed."
+    packages = ("ffmpeg",)
+    state = True                            # (yt-dlp's and Deno's caches: HOME there)
+    DIR = "/opt/videogate"
+    BIN = DIR + "/bin"
+    SRC = os.path.join(HERE, "aeravid.c")
+    UPDATER = "videogate-update"            # the user that keeps yt-dlp and Deno current
+    YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+    DENO = "https://github.com/denoland/deno/releases/latest/download/"
+    built = None
 
     def options(self, ap):
-        ap.add_argument("--allow", action="append", metavar="IP",
-                        help="only the computer at this address may see it (more: repeat, or IP1,IP2; "
-                             "'any' for the whole home network again)")
-        ap.add_argument("--remove", action="store_true", help=argparse.SUPPRESS)
-        ap.add_argument("--port", type=int, help="the port on the Gateway (8888 is the default)")
+        super().options(ap)
+        ap.add_argument("--port", type=int, help="the port on the Gateway (8780 is the default)")
+        ap.add_argument("--allow-local", action="store_true", default=None,
+                        help="also play videos on the home network")
+        ap.add_argument("--no-allow-local", dest="allow_local", action="store_false")
+        ap.add_argument("-v", "--verbose", action="store_true", default=None, help="log every request")
+        ap.add_argument("--no-verbose", dest="verbose", action="store_false")
+
+    def apply(self, ns, o):
+        super().apply(ns, o)
+        for k in ("port", "allow_local", "verbose"):
+            if getattr(o, k) is not None:
+                setattr(ns, k, getattr(o, k))
+
+    def args(self, ns):
+        out = ["--port", str(ns.port)] + super().args(ns)
+        out += ["--allow-local"] if ns.allow_local else []
+        out += ["--aeravid", self.BIN + "/aeravid"]
+        out += self.kept(ns, "ffmpeg", "jobs", "memory_mb", "timeout")
+        out += ["-v"] if ns.verbose else []
+        return out + ns.extra
+
+    def ports(self, ns):
+        return [str(ns.port)]
+
+    def check(self, ns):
+        if not os.path.isfile(self.SRC):
+            raise Failed("This copy has no aeravid.c (EVideo's encoder): tools/sync-video.sh brings it.")
+
+    def names(self, arch):
+        """(yt-dlp's file, Deno's zip or None) for a machine (uname -m)"""
+        if arch in ("aarch64", "arm64"):
+            return "yt-dlp_linux_aarch64", "deno-aarch64-unknown-linux-gnu.zip"
+        if arch in ("armv7l", "armv6l"):
+            return "yt-dlp_linux_armv7l", None      # (Deno has no 32-bit ARM build)
+        if arch == "x86_64":
+            return "yt-dlp_linux", "deno-x86_64-unknown-linux-gnu.zip"
+        raise Failed("videogate needs an ARM or x86_64 Linux: uname -m says %s." % arch)
+
+    def download(self, url, sums_url, name, dest):
+        """url into dest, refused unless its SHA-256 is the one sums_url
+        gives for name (the makers' own list, over HTTPS with its
+        certificate checked)"""
+        import ssl
+        import urllib.request
+        ctx = ssl.create_default_context()
+
+        def get(u):
+            try:
+                with urllib.request.urlopen(u, timeout=120, context=ctx) as r:
+                    return r.read()
+            except OSError as e:            # (no network, a refused certificate, a missing build)
+                raise Failed("Couldn't download %s (%s): videogate isn't installed." % (
+                    u, getattr(e, "reason", None) or e))
+        sums = get(sums_url).decode("utf-8", "replace")
+        want = None
+        for line in sums.splitlines():
+            w = line.split()
+            if len(w) == 1 and re.fullmatch(r"[0-9a-f]{64}", w[0]):
+                want = w[0]                 # (a .sha256sum of one file)
+            elif len(w) >= 2 and w[-1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", w[0]):
+                want = w[0].lower()
+                break
+        if not want:
+            raise Failed("%s isn't in %s" % (name, sums_url))
+        data = get(url)
+        if hashlib.sha256(data).hexdigest() != want:
+            raise Failed("%s didn't match its maker's sum: not installed" % name)
+        with open(dest, "wb") as f:
+            f.write(data)
+
+    def tools_into(self, arch, folder):
+        """yt-dlp, and Deno where there is a build for arch, into folder (a
+        local path) where they aren't yet; the Docker image's build calls it
+        too. True when Deno is there"""
+        import zipfile
+        yt, deno = self.names(arch)
+        os.makedirs(folder, exist_ok=True)
+        if not os.path.exists(os.path.join(folder, "yt-dlp")):
+            heading("Downloading yt-dlp (%s)" % yt)
+            tmp = os.path.join(folder, "yt-dlp.part")
+            self.download(self.YTDLP + yt, self.YTDLP + "SHA2-256SUMS", yt, tmp)
+            os.chmod(tmp, 0o755)
+            os.replace(tmp, os.path.join(folder, "yt-dlp"))
+        if deno and not os.path.exists(os.path.join(folder, "deno")):
+            heading("Downloading Deno, yt-dlp's JavaScript for YouTube (%s)" % deno)
+            tmp = os.path.join(folder, "deno.zip")
+            part = os.path.join(folder, "deno.part")
+            self.download(self.DENO + deno, self.DENO + deno + ".sha256sum", deno, tmp)
+            try:
+                with zipfile.ZipFile(tmp) as z:
+                    with z.open("deno") as src, open(part, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+            finally:
+                os.remove(tmp)
+            os.chmod(part, 0o755)
+            os.replace(part, os.path.join(folder, "deno"))
+        return bool(deno)
+
+    def fetch_tools(self, pi):
+        """yt-dlp and Deno into BIN (once: the timer keeps them current after)"""
+        if not self.tools_into(pi.out("uname", "-m").strip(), pi.path(self.BIN)):
+            say("No Deno for this Pi's 32-bit system: some YouTube videos may not play (a 64-bit "
+                "Raspberry Pi OS has it).")
+
+    def src_sum(self):
+        with open(self.SRC, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def prepare(self, pi, ns):
+        """aeravid built from aeravid.c (unless the one there is from the same
+        source), and yt-dlp and Deno fetched if they aren't there"""
+        self.built = None
+        self.source = self.src_sum()
+        if not (pi.exists(self.BIN + "/aeravid") and (pi.read(self.DIR + "/BUILT") or "").strip() == self.source):
+            if not pi.which("cc"):
+                heading("Installing gcc, to build aeravid (EVideo's encoder)")
+                pi.run("apt-get", "update", "-qq")
+                pi.run("apt-get", "install", "-y", "-qq", "gcc")
+            tmp = tempfile.mkdtemp(prefix="aeravid-")
+            out = os.path.join(tmp, "aeravid")
+            if pi.run("cc", "-O2", "-o", out, self.SRC, check=False).returncode != 0 or not os.path.isfile(out):
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise Failed("aeravid didn't build (see above): videogate isn't installed.")
+            self.built = tmp
+        self.fetch_tools(pi)
+
+    def update_units(self):
+        """(the daily job, its timer): yt-dlp -U and deno upgrade as their own
+        user, who may write BIN and nothing else; a failed update keeps the
+        file that was there"""
+        service = "\n".join([
+            "[Unit]", "Description=yt-dlp and Deno for videogate, kept current (decided 5 Dec 2026)",
+            "After=network-online.target", "Wants=network-online.target", "",
+            "[Service]", "Type=oneshot", "User=" + self.UPDATER,
+            "Environment=HOME=%S/" + self.UPDATER, "StateDirectory=" + self.UPDATER,
+            "ExecStart=/bin/sh -c '%s/yt-dlp -U; [ ! -x %s/deno ] || %s/deno upgrade -q; true'"
+            % (self.BIN, self.BIN, self.BIN),
+            "ReadWritePaths=" + self.BIN, "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes",
+            "PrivateTmp=yes", "TimeoutStartSec=900", ""])
+        timer = "\n".join([
+            "[Unit]", "Description=yt-dlp and Deno for videogate, once a day", "",
+            "[Timer]", "OnCalendar=daily", "RandomizedDelaySec=2h", "Persistent=true", "",
+            "[Install]", "WantedBy=timers.target", ""])
+        return service, timer
+
+    def before_start(self, pi):
+        if not pi.ok("id", self.UPDATER):
+            pi.run("useradd", "--system", "--no-create-home", "--home-dir", "/nonexistent", "--shell",
+                   "/usr/sbin/nologin", self.UPDATER)
+        if self.built:
+            try:
+                pi.copy(os.path.join(self.built, "aeravid"), self.BIN + "/aeravid", 0o755)
+                pi.write(self.DIR + "/BUILT", self.source + "\n")
+            finally:
+                shutil.rmtree(self.built, ignore_errors=True)
+                self.built = None
+        pi.run("chown", self.UPDATER, pi.path(self.BIN))
+        for f in ("yt-dlp", "deno"):
+            if pi.exists(self.BIN + "/" + f):
+                pi.run("chown", self.UPDATER, pi.path(self.BIN + "/" + f))
+        service, timer = self.update_units()
+        pi.write(unit_path(self.UPDATER), service)
+        pi.write(unit_path(self.UPDATER).replace(".service", ".timer"), timer)
+        pi.run("systemctl", "daemon-reload")
+        pi.run("systemctl", "enable", "--now", self.UPDATER + ".timer", out="hide")
+
+    def unit(self, ns, keep):
+        # (yt-dlp finds Deno on the PATH; ffmpeg and aeravid, two streams at once;
+        # the old unit's own HOME and PATH aren't carried, or each update would add them again)
+        keep = [k for k in keep if not k.startswith(("Environment=HOME=", "Environment=PATH="))]
+        text = super().unit(ns, keep)
+        text = text.replace("StateDirectory=videogate", "StateDirectory=videogate\nEnvironment=HOME=/var/lib/videogate\n"
+                            "Environment=PATH=%s:/usr/local/bin:/usr/bin:/bin" % self.BIN, 1)
+        return text.replace("Restart=always", "MemoryMax=1024M\nRestart=always", 1)
+
+    def after_remove(self, pi):
+        pi.run("systemctl", "disable", "--now", self.UPDATER + ".timer", check=False, out="hide", errors=False)
+        pi.remove(unit_path(self.UPDATER))
+        pi.remove(unit_path(self.UPDATER).replace(".service", ".timer"))
+        pi.run("systemctl", "daemon-reload")
+        pi.rmtree(self.DIR)
+        if pi.ok("id", self.UPDATER):
+            pi.run("userdel", self.UPDATER, check=False, out="hide", errors=False)
+
+    def describe(self, ns):
+        return "videos at home %s" % ("allowed" if ns.allow_local else "refused")
+
+    def tell(self, ns, ip):
+        return "\n".join([
+            "",
+            "videogate is running. In EVideo on the Atari, Options > Settings... > Gateway:",
+            "   Address:     %s" % ip,
+            "   Port:        %s" % ns.port,
+            "",
+            "Check it from any browser on your network: http://%s:%s/version" % (ip, ns.port)])
+
+
+class Backup(Gateway):
+    """backupgate: EBackup's backups of each Atari's folders, as versions
+    that share unchanged files by hard links (EBackup's gate/backupgate.py,
+    tools/sync-backup.sh; decided 8 Dec 2026, port 8980). The store is
+    /var/lib/backupgate or the folder given with --store, such as a USB
+    disk's; it needs a Linux file system (ext4), as FAT, exFAT and APFS
+    take no hard links (decided 8 Dec 2026). Remove keeps the backups."""
+    key, name, script = "backup", "backupgate", "backupgate.py"
+    title = "Backups for EBackup on the Atari"
+    STORE = "/var/lib/backupgate"
+    store = STORE                           # this install's (prepare)
+
+    @property
+    def removed(self):
+        return "backupgate removed. The backups are kept where they were (its store)."
+
+    def parse(self, src, args):
+        if not any(a == "--store" or a.startswith("--store=") for a in args):
+            args = list(args) + ["--store", self.STORE]        # (backupgate has no default of its own)
+        return super().parse(src, args)
+
+    def options(self, ap):
+        super().options(ap)
+        ap.add_argument("--port", type=int, help="the port on the Gateway (8980 is the default)")
+        ap.add_argument("--store", metavar="DIR",
+                        help="the folder the backups are kept in, on ext4 (default /var/lib/backupgate; "
+                             "a USB disk's folder, such as /mnt/disk/backups)")
         ap.add_argument("-v", "--verbose", action="store_true", default=None, help="log every request")
         ap.add_argument("--no-verbose", dest="verbose", action="store_false")
 
@@ -1500,10 +2173,46 @@ class Dash(Gateway):
         for k in ("port", "verbose"):
             if getattr(o, k) is not None:
                 setattr(ns, k, getattr(o, k))
+        if o.store is not None:
+            ns.store = os.path.normpath(os.path.abspath(o.store))
+
+    def check(self, ns):
+        if not ns.store.startswith("/") or ns.store == "/" or any(c.isspace() for c in ns.store):
+            raise Usage("--store: a folder's full path, without spaces (such as /mnt/disk/backups)")
+        if ns.store.startswith(("/opt/aera-gateway", "/etc", "/usr", "/boot", "/proc", "/sys", "/dev", "/run")):
+            raise Usage("--store: %s is the system's; give a folder of its own (such as /mnt/disk/backups)" % ns.store)
+
+    def prepare(self, pi, ns):
+        """the store made, and checked for hard links before anything changes"""
+        self.store = ns.store
+        pi.makedirs(ns.store)
+        a = pi.path(ns.store + "/.aera-linktest")
+        b = a + "2"
+        try:
+            with open(a, "w"):
+                pass
+            os.link(a, b)
+            ok = True
+        except OSError:
+            ok = False
+        finally:
+            for f in (a, b):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+        if not ok:
+            raise Failed("%s can't keep hard links, which the backups' versions share their files with: "
+                         "the store needs a Linux file system (ext4), not FAT, exFAT or APFS. "
+                         "Format the disk as ext4, or give another folder with --store." % ns.store)
+
+    def before_start(self, pi):
+        pi.run("chown", "%s:%s" % (self.name, self.name), pi.path(self.store))
+        pi.run("chmod", "700", pi.path(self.store))
 
     def args(self, ns):
-        out = ["--port", str(ns.port)] + super().args(ns)
-        out += self.kept(ns, "socket")
+        out = ["--port", str(ns.port), "--store", ns.store] + super().args(ns)
+        out += self.kept(ns, "reserve")
         out += ["-v"] if ns.verbose else []
         return out + ns.extra
 
@@ -1511,22 +2220,241 @@ class Dash(Gateway):
         return [str(ns.port)]
 
     def unit(self, ns, keep):
-        # its socket, for the gateways: /run/aera-dash, gone when it stops
-        return super().unit(ns, keep).replace(
-            "Restart=always", "RuntimeDirectory=aera-dash\nRuntimeDirectoryMode=0755\nRestart=always", 1)
+        text = super().unit(ns, keep)
+        # (it writes its store and nothing else; a store in a home folder is
+        # reached with the homes read-only, the store itself writable)
+        home = ns.store.startswith(("/home/", "/root/"))
+        return text.replace("NoNewPrivileges=yes", "ReadWritePaths=%s\nNoNewPrivileges=yes" % ns.store, 1) \
+                   .replace("ProtectHome=yes", "ProtectHome=read-only" if home else "ProtectHome=yes", 1)
 
     def describe(self, ns):
-        return "the dashboard"
+        return "kept in %s" % ns.store
 
     def tell(self, ns, ip):
         return "\n".join([
             "",
-            "dashgate is running. The Gateway's dashboard, from a browser on your Mac or PC:",
-            "   http://%s:%s/" % (ip, ns.port)])
+            "backupgate is running, keeping the backups in %s." % ns.store,
+            "In EBackup on the Atari, Options > Settings > Gateway:",
+            "   Address:     %s" % ip,
+            "   Port:        %s" % ns.port,
+            "",
+            "The store must be on a Linux file system (ext4): FAT, exFAT and APFS take no hard links.",
+            "Check it from any browser on your network: http://%s:%s/v1/" % (ip, ns.port)])
+
+
+class Update(Gateway):
+    """updategate: GitHub for EUpdate on an Atari without a Direct
+    connection (an ST), its HTTPS made here and only to GitHub's hosts
+    (EUpdate's gate/updategate.py, tools/sync-update.sh; decided 29 Nov 2026,
+    port 8680)"""
+    key, name, script = "update", "updategate", "updategate.py"
+    title = "GitHub for EUpdate on the Atari ST (releases and their files)"
+    removed = "updategate removed."
+
+    def options(self, ap):
+        super().options(ap)
+        ap.add_argument("--port", type=int, help="the port on the Gateway (8680 is the default)")
+        ap.add_argument("--host", action="append", help="also go to this host (a GitHub Enterprise server)")
+        ap.add_argument("--allow-local", action="store_true", default=None,
+                        help="a --host may be on the home network")
+        ap.add_argument("--no-allow-local", dest="allow_local", action="store_false")
+        ap.add_argument("-v", "--verbose", action="store_true", default=None, help="log every request")
+        ap.add_argument("--no-verbose", dest="verbose", action="store_false")
+
+    def apply(self, ns, o):
+        super().apply(ns, o)
+        for k in ("port", "host", "allow_local", "verbose"):
+            if getattr(o, k) is not None:
+                setattr(ns, k, getattr(o, k))
+
+    def args(self, ns):
+        out = ["--port", str(ns.port)] + super().args(ns)
+        for h in ns.host or []:
+            out += ["--host", h]
+        out += self.kept(ns, "cafile")
+        out += ["--allow-local"] if ns.allow_local else []
+        out += ["-v"] if ns.verbose else []
+        return out + ns.extra
+
+    def ports(self, ns):
+        return [str(ns.port)]
+
+    def describe(self, ns):
+        return "GitHub%s" % ("".join(", " + h for h in ns.host) if ns.host else "")
+
+    def tell(self, ns, ip):
+        return "\n".join([
+            "",
+            "updategate is running. In EUpdate on the Atari, Options > Settings... > Gateway, Through the Gateway:",
+            "   Address:     %s" % ip,
+            "   Port:        %s" % ns.port,
+            "",
+            "Check it from any browser on your network: http://%s:%s/" % (ip, ns.port)])
+
+
+class Dash(Gateway):
+    """dashgate: the Gateway's dashboard, for a browser on the home network
+    (decided 10 Nov 2026): what runs, the connections, the settings. The
+    gateways tell it through aeragate on its socket, in its RuntimeDirectory.
+
+    Its admin pages (decided 28 Nov 2026), with --password: each service's
+    statistics, settings and log, and its settings changed or the service
+    restarted, behind that password, over HTTPS with the Pi's own
+    certificate on their own port (8889). The password is kept hashed in
+    PASSWORD; what the pages ask is done as root by dashadmin.py, which
+    systemd runs for each request (dashgate-admin.path), through this
+    installer: dashgate itself never runs as root."""
+    key, name, script = "dash", "dashgate", "dashgate.py"
+    title = "The Gateway's dashboard, for a browser on the home network"
+    removed = "dashgate removed."
+    state = True                        # /var/lib/dashgate: the admin pages' certificate and requests
+    ADMIN_PORT = 8889
+    PASSWORD = "/etc/aera-gateway/dash-admin"
+    STATE = "/var/lib/dashgate"
+    CERT, KEY = STATE + "/admin.crt", STATE + "/admin.key"
+    REQUESTS = STATE + "/admin"
+    RESULTS = "/var/lib/dashgate-admin"
+    UNITS_ADMIN = ("dashgate-admin.path", "dashgate-admin.service")
+
+    def options(self, ap):
+        ap.add_argument("--allow", action="append", metavar="IP",
+                        help="only the computer at this address may see it (more: repeat, or IP1,IP2; "
+                             "'any' for the whole home network again)")
+        ap.add_argument("--remove", action="store_true", help=argparse.SUPPRESS)
+        ap.add_argument("--port", type=int, help="the port on the Gateway (8888 is the default)")
+        ap.add_argument("--password", action="store_true",
+                        help="the admin pages, behind this password (asked; from stdin in a script): each "
+                             "service's statistics, settings and log, changed from the browser")
+        ap.add_argument("--admin-port", type=int, help="the admin pages' HTTPS port (8889 is the default)")
+        ap.add_argument("--no-admin", action="store_true", help="the admin pages off, their password gone")
+        ap.add_argument("-v", "--verbose", action="store_true", default=None, help="log every request")
+        ap.add_argument("--no-verbose", dest="verbose", action="store_false")
+
+    def apply(self, ns, o):
+        super().apply(ns, o)
+        for k in ("port", "verbose"):
+            if getattr(o, k) is not None:
+                setattr(ns, k, getattr(o, k))
+        self.new_password = bool(o.password)
+        self.no_admin = bool(o.no_admin)
+        if o.no_admin:
+            ns.admin_port = 0
+        elif o.password or o.admin_port:
+            ns.admin_port = o.admin_port or ns.admin_port or self.ADMIN_PORT
+
+    def check(self, ns):
+        if self.no_admin and self.new_password:
+            raise Usage("--password and --no-admin: one or the other")
+
+    def args(self, ns):
+        out = ["--port", str(ns.port)] + super().args(ns)
+        out += ["--admin-port", str(ns.admin_port)] if ns.admin_port else []
+        out += self.kept(ns, "socket", "admin_cert", "admin_key")
+        out += ["-v"] if ns.verbose else []
+        return out + ns.extra
+
+    def ports(self, ns):
+        return [str(ns.port)] + ([str(ns.admin_port)] if ns.admin_port else [])
+
+    def unit(self, ns, keep):
+        # its socket, for the gateways: /run/aera-dash, gone when it stops;
+        # the admin pages' password (root's, its group may read it)
+        text = super().unit(ns, keep).replace(
+            "Restart=always", "RuntimeDirectory=aera-dash\nRuntimeDirectoryMode=0755\nRestart=always", 1)
+        return text.replace("StateDirectory=dashgate", "StateDirectory=dashgate\nStateDirectoryMode=0700", 1)
+
+    def describe(self, ns):
+        return "the dashboard" + (", its admin pages on %s" % ns.admin_port if ns.admin_port else "")
+
+    def prepare(self, pi, ns):
+        """the password asked, before anything changes"""
+        self.ns, self.hash = ns, None
+        if not ns.admin_port:
+            return
+        if self.new_password:
+            if pi.tty():
+                pw = pi.ask("A password for the dashboard's admin pages (input hidden): ", secret=True)
+                if pw and pw != pi.ask("The same again: ", secret=True):
+                    raise Failed("The two passwords differ: nothing was changed.")
+            else:
+                pw = pi.stdin_line()
+            if len(pw) < 8:
+                raise Failed("The admin pages' password needs 8 characters or more: nothing was changed.")
+            self.hash = load(HERE, "dashadmin.py").hash_password(pw)
+        elif not pi.exists(self.PASSWORD):
+            raise Failed("The admin pages need a password: sudo %s install dash --password" % PROG)
+        if not pi.which("openssl") and not pi.exists(self.CERT):
+            raise Failed("The admin pages' certificate needs openssl (Raspberry Pi OS has it): "
+                         "sudo apt-get install openssl")
+
+    def admin_units(self):
+        path = "\n".join([
+            "[Unit]", "Description=dashgate's admin pages: a request to the Gateway", "",
+            "[Path]", "PathExists=%s/request.json" % self.REQUESTS, "Unit=dashgate-admin.service", "",
+            "[Install]", "WantedBy=multi-user.target", ""])
+        svc = "\n".join([
+            "[Unit]", "Description=dashgate's admin pages: what they ask, done through aera-gateway", "",
+            "[Service]", "Type=oneshot",
+            "ExecStart=/usr/bin/python3 %s/dashadmin.py run" % OPT,
+            "TimeoutStartSec=1800", ""])
+        return {self.UNITS_ADMIN[0]: path, self.UNITS_ADMIN[1]: svc}
+
+    def before_start(self, pi):
+        ns = self.ns
+        if not ns.admin_port:
+            self.admin_off(pi, password=self.no_admin)
+            return
+        if self.hash:
+            pi.write(self.PASSWORD, self.hash + "\n", 0o640, owner="root:dashgate")
+        pi.makedirs(self.STATE)
+        if not (pi.exists(self.CERT) and pi.exists(self.KEY)):
+            # the Pi's own, for its address and its names, ten years
+            host = pi.out("hostname").strip() or "aera-gateway"
+            alt = ["DNS:%s" % host, "DNS:%s.local" % host] + ["IP:%s" % ip for ip in pi.out(
+                "hostname", "-I").split() if re.fullmatch(r"[0-9a-fA-F.:]+", ip)]
+            heading("Making the admin pages' certificate (for %s)" % ", ".join(a.split(":", 1)[1] for a in alt))
+            pi.run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-sha256",
+                   "-subj", "/CN=%s" % host, "-addext", "subjectAltName=" + ",".join(alt),
+                   "-keyout", pi.path(self.KEY), "-out", pi.path(self.CERT), out="hide")
+        pi.makedirs(self.REQUESTS)
+        pi.run("chown", "-R", "dashgate:dashgate", pi.path(self.STATE))
+        pi.run("chmod", "700", pi.path(self.STATE), pi.path(self.REQUESTS))
+        pi.run("chmod", "600", pi.path(self.KEY))
+        pi.makedirs(self.RESULTS)
+        pi.run("chown", "root:dashgate", pi.path(self.RESULTS))
+        pi.run("chmod", "750", pi.path(self.RESULTS))
+        for name, text in self.admin_units().items():
+            pi.write("%s/%s" % (UNITS, name), text)
+        pi.run("systemctl", "daemon-reload")
+        pi.run("systemctl", "enable", "--now", self.UNITS_ADMIN[0], out="hide")
+
+    def admin_off(self, pi, password=False):
+        if any(pi.exists("%s/%s" % (UNITS, n)) for n in self.UNITS_ADMIN):
+            pi.run("systemctl", "disable", "--now", *self.UNITS_ADMIN, check=False, out="hide", errors=False)
+            for n in self.UNITS_ADMIN:
+                pi.remove("%s/%s" % (UNITS, n))
+            pi.run("systemctl", "daemon-reload")
+        pi.rmtree(self.RESULTS)
+        if password:
+            pi.remove(self.PASSWORD)
+
+    def after_remove(self, pi):
+        self.admin_off(pi, password=True)
+        pi.rmtree(self.STATE)
+
+    def tell(self, ns, ip):
+        lines = ["",
+                 "dashgate is running. The Gateway's dashboard, from a browser on your Mac or PC:",
+                 "   http://%s:%s/" % (ip, ns.port)]
+        if ns.admin_port:
+            lines += ["Its admin pages, with your password (the browser asks you to trust the Pi's own",
+                      "certificate the first time):",
+                      "   https://%s:%s/" % (ip, ns.admin_port)]
+        return "\n".join(lines)
 
 
 DASH = Dash()
-GATEWAYS = [MAIL, Dav(), Ftp(), Web(), Pdf(), Translate(), Radio(), DASH]
+GATEWAYS = [MAIL, Dav(), Ftp(), Web(), Pdf(), Translate(), Radio(), Update(), Video(), Backup(), DASH]
 
 
 def put_files(pi, src):
@@ -1569,12 +2497,46 @@ def need_packages(pi, gw):
         need.append("ffmpeg")
     if need:
         if "ffmpeg" in need:
-            heading("Installing ffmpeg, for the stations that don't send MP3")
+            heading("Installing ffmpeg, for the videos" if gw.key == "video" else
+                    "Installing ffmpeg, for the stations that don't send MP3")
         pi.run("apt-get", "update", "-qq")
         pi.run("apt-get", "install", "-y", "-qq", *need)
 
 
+# Spotify (spotgate and its player, go-librespot), in 1.61 and 1.62, was
+# removed (decided 28 Nov 2026): a Pi that has it loses it at its next
+# install or update, with its player, its pipe, its Spotify sign-in, its
+# user and its firewall rules
+RETIRED_UNITS = ("spotgate", "spotgate-player")
+RETIRED_PORT = "8581"
+
+
+def retire_spotify(pi):
+    units = [n for n in RETIRED_UNITS if pi.exists(unit_path(n))]
+    if not units and not pi.exists("/opt/spotgate"):
+        return
+    heading("Removing Spotify (spotgate): this Gateway no longer has it")
+    text = pi.read(unit_path("spotgate")) or ""
+    _, args = exec_args(text, "spotgate.py")
+    allow = [a for k, a in zip(args or [], (args or [])[1:]) if k == "--allow"]
+    for n in units:
+        pi.run("systemctl", "disable", "--now", n + ".service", check=False, out="hide", errors=False)
+        pi.remove(unit_path(n))
+    pi.run("systemctl", "daemon-reload")
+    # (/run/aera: the player's pipe, kept by its unit until a reboot; only it used the folder)
+    for d in ("/opt/spotgate", "/var/lib/spotgate", "/var/lib/private/spotgate", "/run/aera"):
+        pi.rmtree(d)
+    if pi.ok("id", "spotgate"):
+        pi.run("userdel", "spotgate", check=False, out="hide", errors=False)
+    if pi.have("ufw"):
+        for who in allow or HOME_NETS:
+            pi.run("ufw", "delete", "allow", "from", who, "to", "any", "port", RETIRED_PORT, "proto", "tcp",
+                   check=False, out="hide", errors=False)
+    say("spotgate removed, with its player, its Spotify sign-in and port %s." % RETIRED_PORT)
+
+
 def install_gateway(pi, gw, o, src=HERE):
+    retire_spotify(pi)
     ns, old_unit, old_script = gw.current(pi, src)
     if ns is None:
         ns = gw.parse(src, ["x", "y"] if gw.key == "mail" else [])
@@ -1852,7 +2814,7 @@ CLAUDE_SESSION_KEY=
 
         heading("Done")
         say("Backend: %s   network: listening on port %s for the Atari at %s" % (s.backend, s.tcp_port, s.atari),
-            "In ClaudeST on the Atari, Options > Settings > Network:  %s, port %s" % (pi.ip() or "GATEWAY_IP",
+            "In ClaudeST on the Atari, Options > Settings... > Gateway:  %s, port %s" % (pi.ip() or "GATEWAY_IP",
                                                                                      s.tcp_port))
         say("Status:  systemctl status claude-st", "Log:     journalctl -u claude-st -f")
 
@@ -1888,7 +2850,9 @@ NAMES = {"email": "mail", "emailgate": "mail", "cal": "dav", "ecal": "dav", "eco
          "claudest": "claude", "claude-st": "claude", "eweb": "web", "webgate": "web",
          "epdf": "pdf", "econvert": "pdf", "pdfgate": "pdf",
          "translation": "translate", "translategate": "translate",
-         "eplay": "radio", "radiogate": "radio", "dashboard": "dash", "dashgate": "dash"}
+         "eplay": "radio", "radiogate": "radio", "eupdate": "update", "updategate": "update",
+         "evideo": "video", "videogate": "video", "ebackup": "backup", "backupgate": "backup",
+         "dashboard": "dash", "dashgate": "dash"}
 
 
 def service(name):
@@ -1927,12 +2891,16 @@ def status(pi, src=HERE):
         differ = [f for f in FILES if pi.read("%s/%s" % (OPT, f)) != open(os.path.join(src, f)).read()]
         if differ:
             say("This copy's %s differ from the ones running: sudo %s update" % (", ".join(differ), PROG))
+    hours = auto_hours(pi)
+    say("Automatic update: " + ("every %d hours (journalctl -u %s)" % (hours, AUTO) if hours
+                                 else "off (sudo %s auto-update --every HOURS)" % PROG))
     if pi.exists(Mail.STUNNEL):
         say("EMail 1.x's stunnel set-up is still there: sudo %s install mail replaces it, with its servers "
             "and ports" % PROG)
 
 
 def update(pi, o, src=HERE):
+    retire_spotify(pi)
     todo = [g for g in GATEWAYS if g.installed(pi)]
     if not todo and not CLAUDE.installed(pi):
         say("No AERA gateway is installed on this computer: nothing to update.")
@@ -2001,6 +2969,81 @@ def install_all(pi, o, src=HERE):
         raise Failed("Didn't install: %s (see above); the others run." % ", ".join(failed))
 
 
+# ---------------------------------------------------------------- the automatic update
+
+AUTO = "aera-gateway-autoupdate"        # its service and timer (decided 9 Dec 2026)
+AUTO_HOURS = (1, 168)                   # an hour to a week
+AUTO_LOCK = "/run/aera-gateway-autoupdate.lock"
+
+
+def auto_copy(src=HERE):
+    """the AERA-Gateway copy update-pi.sh runs from: this one, a git copy"""
+    copy = os.path.dirname(src)
+    if not os.path.isfile(os.path.join(copy, "update-pi.sh")) or not os.path.isdir(os.path.join(copy, ".git")):
+        raise Failed("The automatic update runs update-pi.sh from a git copy of AERA-Gateway, and %s isn't one: "
+                     "set it up with git clone https://github.com/whomper/AERA-Gateway" % copy)
+    return copy
+
+
+def auto_hours(pi):
+    """the interval set now, in hours, or None"""
+    m = re.search(r"^OnUnitActiveSec=(\d+)h$", pi.read(unit_path(AUTO).replace(".service", ".timer")) or "", re.M)
+    return int(m.group(1)) if m else None
+
+
+def auto_update(pi, o, src=HERE):
+    timer = unit_path(AUTO).replace(".service", ".timer")
+    if o.off:
+        if not pi.exists(timer) and not pi.exists(unit_path(AUTO)):
+            say("The automatic update is off.")
+            return
+        pi.run("systemctl", "disable", "--now", AUTO + ".timer", check=False, out="hide", errors=False)
+        pi.remove(timer)
+        pi.remove(unit_path(AUTO))
+        pi.run("systemctl", "daemon-reload")
+        say("The automatic update is off. Update by hand with update-pi.sh.")
+        return
+    if o.every is None:
+        hours = auto_hours(pi)
+        say("The automatic update is " + ("on: a new release is looked for every %d hours." % hours if hours
+                                           else "off. Turn it on with: sudo %s auto-update --every HOURS" % PROG))
+        return
+    if IMAGE or pi.exists("/run/systemd/container") and "docker" in (pi.read("/run/systemd/container") or ""):
+        raise Failed("In Docker, a new release is a new image: docker compose pull && docker compose up -d "
+                     "(on a schedule of your own if you like).")
+    copy = auto_copy(src)
+    pi.write(unit_path(AUTO), "\n".join([
+        "[Unit]",
+        "Description=AERA-Gateway's automatic update: the latest release, when there is a new one",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "",
+        "[Service]",
+        "Type=oneshot",
+        "ExecStart=/usr/bin/flock -n %s %s --if-new" % (AUTO_LOCK, unit_word(os.path.join(copy, "update-pi.sh"))),
+        "Nice=10",
+        ""]))
+    pi.write(timer, "\n".join([
+        "[Unit]",
+        "Description=AERA-Gateway's automatic update, every %d hours" % o.every,
+        "",
+        "[Timer]",
+        "OnBootSec=15min",
+        "OnUnitActiveSec=%dh" % o.every,
+        "RandomizedDelaySec=10min",
+        "",
+        "[Install]",
+        "WantedBy=timers.target",
+        ""]))
+    pi.run("systemctl", "daemon-reload")
+    pi.run("systemctl", "enable", AUTO + ".timer", out="hide")
+    pi.run("systemctl", "restart", AUTO + ".timer")
+    say("The automatic update is on: every %d hours (and 15 minutes after the Gateway starts), "
+        "%s/update-pi.sh looks for a new release and installs it, every setting kept." % (o.every, copy),
+        "What it did: journalctl -u %s" % AUTO,
+        "To stop it: sudo %s auto-update --off" % PROG)
+
+
 def settings_for(svc, argv):
     ap = argparse.ArgumentParser(prog="aera-gateway install " + svc.key)
     svc.options(ap)
@@ -2010,6 +3053,8 @@ def settings_for(svc, argv):
 def main(argv=None, pi=None):
     argv = sys.argv[1:] if argv is None else argv
     pi = pi or Pi()
+    if IMAGE:
+        os.environ["SYSTEMD_OFFLINE"] = "1"     # (systemctl: the units enabled, nothing started)
     if not argv or argv[0] in ("-h", "--help", "help"):
         say(__doc__.strip())
         return 0 if argv else 2
@@ -2018,8 +3063,23 @@ def main(argv=None, pi=None):
         if cmd == "status":
             status(pi)
             return 0
+        if cmd == "auto-update":
+            ap = argparse.ArgumentParser(prog="aera-gateway auto-update",
+                                         description="look for a new AERA-Gateway release now and then, and install it")
+            ap.add_argument("--every", type=int, metavar="HOURS",
+                            help="how often, in hours (%d-%d)" % AUTO_HOURS)
+            ap.add_argument("--off", action="store_true", help="stop looking")
+            o = ap.parse_args(rest)
+            if o.every is not None and not AUTO_HOURS[0] <= o.every <= AUTO_HOURS[1]:
+                raise Usage("--every: %d to %d hours" % AUTO_HOURS)
+            if o.every is not None and o.off:
+                raise Usage("--every or --off, not both")
+            if (o.every is not None or o.off) and not pi.is_root():
+                raise Failed("Please run with sudo.")
+            auto_update(pi, o)
+            return 0
         if cmd not in ("install", "update", "remove", "set-key"):
-            raise Usage("%s: the commands are install, update, status, remove and set-key" % cmd)
+            raise Usage("%s: the commands are install, update, status, remove, set-key and auto-update" % cmd)
         if cmd == "install" and rest[:1] == ["all"]:
             ap = argparse.ArgumentParser(prog="aera-gateway install all",
                                          description="every service, for one Atari")

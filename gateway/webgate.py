@@ -115,18 +115,55 @@ followed in live view can't lead there either.
 Cloudflare's check (--browser): a site behind Cloudflare may answer a
 browser it doesn't know with its check, "Just a moment...", a script
 for the big browsers that must pass before the site lets it in, which
-EWeb can't run (a 403 or 503 with "cf-mitigated: challenge"). webgate
-then opens the address (a page's: its Accept names text/html) in the
-Pi's browser, which passes the check by itself (webgate-ext waits for
-the page it goes on to), and sends EWeb that page as a snapshot. The
-site stays on the browser for the rest of the visit: its next pages go
-to the browser straight away, until none has been asked for in 25
-minutes. Nothing of the browser's pass leaves it (no cookie, no
-User-Agent: EWeb's design rules that out), so a picture the check
-refuses stays refused. A check that wants a click comes to EWeb as it
-was, with "X-Gateway-Check: click" (live view, below, ticks it); one
-the browser didn't get through in time, with "X-Gateway-Check:
-failed".
+EWeb can't run (a 403 or 503 with "cf-mitigated: challenge"). The Pi's
+browser is used only when EWeb asks for it, with "X-Gateway-Snapshot: 1"
+(decided 29 Nov 2026: View > Through the Gateway's browser, ticked):
+without it, the check comes to EWeb as it came, its cf-mitigated kept,
+and EWeb says how to go through the browser. With it, the page is a
+snapshot as above, the browser passing the check by itself (webgate-ext
+waits for the page it goes on to); a check that wants a click comes as
+a 403 with the browser's page, "cf-mitigated: challenge" and
+"X-Gateway-Check: click" (live view, below, ticks it); a browser that
+didn't get through in time, as a 504 with "X-Gateway-Check: failed".
+Nothing of the browser's pass leaves it (no cookie, no User-Agent:
+EWeb's design rules that out).
+
+EWeb's cookies (--browser, decided 2 Dec 2026): a snapshot request's
+Cookie header (EWeb's cookies for that address) goes to the browser with
+the address, and webgate-ext sets each pair for the page's host before
+it opens it, so a site EWeb is logged in to is logged in there too; as
+session cookies, taken out again once the snapshot is sent: none stays
+in the browser. One by the name of a cookie the browser already has for
+that address is left out (its own is never replaced).
+Cloudflare's own (cf_clearance, __cf_bm, __cflb, cf_chl_*) are left
+out: the browser passes the check itself. Nothing of the browser's
+cookies comes back to EWeb, and no cookie is logged.
+
+A form through the browser (--browser, decided 2 Dec 2026): a POST with
+"X-Gateway-Snapshot: 1", application/x-www-form-urlencoded and a Referer
+goes to the browser as the address, the form's fields (name and value,
+in order) and the page it is on. webgate-ext opens that page if it isn't
+the one shown, sends the fields from it as a form of its own would (so
+the site's own checks see its page), and the page after it comes back as
+a snapshot. The cookies the site sets then (a login) stay in the
+browser; a cookie of EWeb's the site has changed is the site's. Any
+other POST goes the plain way. Nothing of the form is logged.
+
+Presses in a snapshot (--browser; EWeb's protocol, decided 7 Dec 2026,
+EWeb's docs/DESIGN.md): a snapshot names the page as it stands in the
+browser's tab (X-Gateway-Press-Page), and marks each element the page's
+scripts take a press of (data-gw-press=N: a menu's button, a tab, Quick
+links). EWeb POSTs http://webgate/press, page=TOKEN&el=N, with its
+cookies for the page's site (handed to the browser as for a page, and
+taken out after); webgate-ext clicks the element in the tab, waits for
+the page to be quiet, and webgate answers with what changed
+(application/x-gateway-changes: "EWEB-CHANGES 1", then for each part a
+line "R PATH TAG BYTES" and its HTML, cleaned as a snapshot is), with
+"GO URL" when the press went to another page (its snapshot kept for that
+Atari's next snapshot request of URL, 60 s at most), 409 when the tab is
+on another page, 404 when there is no such element or nothing changed.
+The log names the host and the outcome, never the page, the element or
+what changed.
 
 Live view (--browser), for what a snapshot can't do (a CAPTCHA, a login
 made by scripts): EWeb opens http://webgate/live (webgate keeps the name
@@ -175,7 +212,7 @@ import threading
 import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import aeragate
 import translateclient
@@ -207,10 +244,6 @@ SCRIPT_MAX = 4 << 20            # the most of a script webgate has compiled (aer
 JS_TIME = 8                     # seconds aerajsc may take (it stops compiling after 5)
 JS_ANSWER_MAX = 16 << 20        # the most of its answer read
 JS_SEEN = [None]                # the aerajsc last logged ("aerajsc TAG")
-CHECK_MAX = 512 << 10           # the most of a 403 or 503 from Cloudflare read to see if it is its check
-VISIT_KEEP = 25 * 60            # seconds a site behind the check stays on the browser after its last page
-VISITS = {}                     # host -> when its last page went through the browser
-VISITS_LOCK = threading.Lock()
 PREFETCH_AT_ONCE = 4            # a page's pictures made ahead at a time
 PREFETCH_KEEP = 180             # seconds one is kept for the Atari to ask for
 PREFETCH_BYTES = 48 << 20       # what they may take in all
@@ -452,38 +485,6 @@ def gone(sock):
         return bool(r) and sock.recv(1, socket.MSG_PEEK) == b""
     except (OSError, ValueError):
         return True
-
-
-def visiting(host, keep=None):
-    """is host's visit on the browser (its check passed there)? keep:
-    True to start or go on with it, False to end it"""
-    host = host.lower()
-    with VISITS_LOCK:
-        if keep is True:
-            VISITS[host] = time.time()
-        elif keep is False:
-            VISITS.pop(host, None)
-        when = VISITS.get(host)
-        if when is not None and time.time() - when > VISIT_KEEP:
-            del VISITS[host]
-            when = None
-    return when is not None
-
-
-def cf_check(resp, body):
-    """is this answer Cloudflare's check (its managed challenge)? It says
-    so (cf-mitigated: challenge); an older one only by the check's
-    options in its page"""
-    if (resp.getheader("cf-mitigated") or "").strip().lower() == "challenge":
-        return True
-    if resp.status not in (403, 503):
-        return False
-    if (resp.getheader("Content-Encoding") or "").lower() == "gzip":
-        try:
-            body = gzip.decompress(body)
-        except (OSError, EOFError, zlib.error):
-            return False
-    return b"_cf_chl_opt" in body
 
 
 class Palettes:
@@ -802,6 +803,24 @@ def restart_browser():
         return "sudo systemctl --user -M webgate@ restart webgate-browser"
     return "sudo systemctl restart webgate-browser"
 
+CLOUDFLARE_COOKIES = ("cf_clearance", "__cf_bm", "__cflb")
+
+
+def browser_cookies(headers):
+    """a snapshot request's Cookie headers as [{"name", "value"}] for the
+    browser, without Cloudflare's own: its pass is the browser's to make,
+    not one another browser made (decided 2 Dec 2026)"""
+    out = []
+    for h in headers:
+        for part in h.split(";"):
+            name, eq, value = part.strip().partition("=")
+            name = name.strip()
+            if not eq or not name or name in CLOUDFLARE_COOKIES or name.startswith("cf_chl_"):
+                continue
+            out.append({"name": name, "value": value.strip()})
+    return out
+
+
 class Bridge:
     """webgate-ext's side: the address the browser is to open next, and
     the snapshot it sends back. One page at a time."""
@@ -883,6 +902,37 @@ class Bridge:
 
 
 BRIDGE = Bridge()
+
+# presses in a snapshot (EWeb's protocol, decided 7 Dec 2026)
+PRESS_PAGE = re.compile(r"[0-9A-Fa-f-]{1,23}\Z")
+PRESS_TYPE = "application/x-gateway-changes"
+PRESS_MOST = 32         # parts of a page a press's answer names at most
+
+
+class Pressed:
+    """the page a press went to, as the browser shows it: kept for the one
+    Atari that pressed, for its next snapshot request of that very
+    address within KEEP seconds, so that the browser doesn't open it again"""
+    KEEP = 60
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.kept = {}          # Atari's address -> (url, snapshot, when)
+
+    def keep(self, who, url, snap):
+        with self.lock:
+            self.kept[who] = (url, snap, time.monotonic())
+
+    def take(self, who, url):
+        with self.lock:
+            k = self.kept.get(who)
+            if k is None or k[0] != url or time.monotonic() - k[2] > self.KEEP:
+                return None
+            del self.kept[who]
+            return k[1]
+
+
+PRESSED = Pressed()
 
 
 class Answer:
@@ -1127,6 +1177,11 @@ def tls_of(conn):
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "webgate/" + VERSION
+    # each answer goes out at once (TCP_NODELAY): its head and body are two
+    # writes, and with Nagle every answer on a kept-open connection waited for
+    # the Atari's delayed ACK, about 44 ms a piece, picture or prefetch.
+    # ExtHandler (webgate-ext's 127.0.0.1 server) takes it from here
+    disable_nagle_algorithm = True
 
     where = "-"             # the server a request goes to, for the log
     for_browser = False     # ExtHandler: the Pi's own browser, not an Atari
@@ -1163,10 +1218,12 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_POST = do_GET
 
-    def reply(self, status, text, ctype="text/plain; charset=utf-8"):
+    def reply(self, status, text, ctype="text/plain; charset=utf-8", extra=()):
         body = text.encode("utf-8")
         self.note(status, len(body), ": " + text.strip() if status >= 400 else "")
         self.send_response(status)
+        for k, v in extra:
+            self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -1194,6 +1251,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.for_browser and u.hostname == "webgate" and u.path == "/prefetch":
             self.prefetch(body)
             return
+        if not self.for_browser and u.hostname == "webgate" and u.path == "/press":
+            self.press(body)
+            return
         if not self.for_browser and u.hostname == "webgate" and u.path in ("", "/"):
             # what this webgate takes: X-Gateway-Translate: 1 (EWeb sends
             # the header only to a webgate that says so, which takes it out)
@@ -1217,8 +1277,10 @@ class Handler(BaseHTTPRequestHandler):
         port = u.port or (443 if u.scheme == "https" else 80)
         self.where = "%s://%s:%d" % (u.scheme, u.hostname, port)
         path = (u.path or "/") + ("?" + u.query if u.query else "")
-        if not self.for_browser and self.headers.get("X-Gateway-Snapshot") == "1" and self.command == "GET":
-            self.snapshot(u)
+        if not self.for_browser and self.headers.get("X-Gateway-Snapshot") == "1" and \
+                (self.command == "GET" and self.a_page(u, port, path) or
+                 self.command == "POST" and self.form_for_browser()):
+            self.snapshot(u, body)
             return
         want = self.picture_ask()
         if want["pens"] and PALETTES.get(want["pal"]) is None:
@@ -1232,17 +1294,6 @@ class Handler(BaseHTTPRequestHandler):
             if a is not None:
                 self.send_answer(a, " (made ahead)")
                 return
-        page = self.command == "GET" and Config.browser and not self.for_browser and \
-            "text/html" in (self.headers.get("Accept") or "")
-        if page and visiting(u.hostname) and self.browser_may_open(self.path, quiet=True):
-            # a site whose check the browser passed: its pages stay there
-            # for the visit (the pass is the browser's, and stays in it)
-            snap = BRIDGE.ask(self.path, Config.snapshot_wait)
-            if snap is not None and not snap.get("challenge"):
-                visiting(u.hostname, True)
-                self.send_snap(snap, self.path, " (on the browser for the visit)")
-                return
-            visiting(u.hostname, False)     # (asked as usual: the check again, if it is that)
         # webgate's own headers (X-Gateway-...) are for webgate alone, in any
         # case: never passed on to the server (7.3; X-Gateway-Picture's
         # colours would tell an Atari apart)
@@ -1290,13 +1341,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(504 if isinstance(e, socket.timeout) else 502,
                            "webgate: can't reach %s (%s)\n" % (u.hostname, e))
                 return
-        if page and resp.status in (403, 503) and \
-                ((resp.getheader("cf-mitigated") or "").strip().lower() == "challenge" or
-                 (resp.getheader("Server") or "").strip().lower() == "cloudflare"):
-            # (a page: a picture or a stylesheet the check refused isn't
-            # one for the browser's tab)
-            self.cf_answer(resp, conn, u, port)
-        elif want["fit"] and self.command == "GET" and resp.status == 200 and \
+        if want["fit"] and self.command == "GET" and resp.status == 200 and \
                 (resp.getheader("Content-Type") or "").lower().startswith("image/") and \
                 (resp.getheader("Content-Encoding") or "identity").lower() == "identity":
             self.picture(resp, conn, u, port, want)
@@ -1618,60 +1663,188 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def snapshot(self, u):
-        """the page as the Pi's browser shows it, after its scripts ran"""
+    def form_for_browser(self):
+        """a POST that goes through the Gateway's browser with
+        X-Gateway-Snapshot: 1 (decided 2 Dec 2026): a form as a page sends
+        it (application/x-www-form-urlencoded), from the page it is on
+        (Referer); any other the plain way"""
+        kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        page = urlsplit(self.headers.get("Referer") or "")
+        return kind == "application/x-www-form-urlencoded" and page.scheme in ("http", "https") and \
+            bool(page.hostname)
+
+    def a_page(self, u, port, path):
+        """is what the address gives a page for the browser to show? A HEAD
+        asks first (a fault reported 7 Dec 2026: a 2 MB file opened through
+        the Pi's browser, which saved it and never settled, an answer only at
+        snapshot_wait's 60 s): a file, a picture or plain text comes the
+        plain way, as EWeb shows or saves it; a page, a redirect, a check or
+        anything the HEAD doesn't say goes to the browser as before"""
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() not in HOP_BY_HOP and not k.lower().startswith("x-gateway-")}
+        headers["Host"] = u.netloc.rsplit("@", 1)[-1]
+        try:
+            conn = UP.get(u.scheme, u.hostname, port)
+            conn.request("HEAD", path, headers=headers)
+            resp = conn.getresponse()
+            resp.read()
+            if resp.will_close:
+                UP.drop(u.scheme, u.hostname, port)
+        except (OSError, http.client.HTTPException, aeragate.HomeNetwork):
+            UP.drop(u.scheme, u.hostname, port)
+            return True
+        if not 200 <= resp.status < 300:
+            return True
+        ctype = (resp.getheader("Content-Type") or "").split(";")[0].strip().lower()
+        attach = (resp.getheader("Content-Disposition") or "").strip().lower().startswith("attachment")
+        return not attach and (ctype in ("", "text/html", "application/xhtml+xml") or ctype.endswith("+xml"))
+
+    def snapshot(self, u, body=None):
+        """the page as the Pi's browser shows it, after its scripts ran; for
+        a form (a POST), the page after it, the form sent by the browser
+        from the page it is on"""
         if not Config.browser:
             self.reply(501, "webgate: snapshots need the Gateway's browser (webgate --browser)\n")
             return
         if not self.browser_may_open(self.path):
             return
-        snap = BRIDGE.ask(self.path, Config.snapshot_wait)
+        if self.command == "GET":
+            kept = PRESSED.take(self.client_address[0], self.path)
+            if kept is not None:
+                # the page a press went to, as the browser shows it now
+                self.send_snap(kept, self.path, " (the page a press went to)")
+                return
+        more, why = {}, " (a snapshot)"
+        if self.command == "POST":
+            page = self.headers.get("Referer")
+            if not self.browser_may_open(page):
+                return
+            charset = "utf-8"
+            for p in (self.headers.get("Content-Type") or "").split(";")[1:]:
+                k, _, v = p.strip().partition("=")
+                if k.lower() == "charset" and v.strip('"'):
+                    charset = v.strip('"')
+            try:
+                pairs = parse_qsl((body or b"").decode("ascii", "replace"), keep_blank_values=True,
+                                  encoding=charset, errors="replace")
+            except LookupError:         # a charset Python doesn't know
+                pairs = parse_qsl((body or b"").decode("ascii", "replace"), keep_blank_values=True,
+                                  errors="replace")
+            more["form"] = [{"name": n, "value": v} for n, v in pairs]
+            more["from"] = page
+            why = " (a form, through the browser)"
+        cookies = browser_cookies(self.headers.get_all("Cookie") or [])
+        if cookies:
+            more["cookies"] = cookies
+        snap = BRIDGE.ask(self.path, Config.snapshot_wait, **more)
         if snap is None:
-            self.reply(504, "webgate: the browser didn't finish %s in %d s\n" % (u.hostname, Config.snapshot_wait)
-                       if not BRIDGE.gone() else "webgate: %s\n" % BRIDGE.why())
+            if BRIDGE.gone():
+                self.reply(504, "webgate: %s\n" % BRIDGE.why())
+            else:                       # (Cloudflare's check, or a slow page: EWeb says it didn't get through)
+                self.reply(504, "webgate: the browser didn't finish %s in %d s\n" % (u.hostname, Config.snapshot_wait),
+                           extra=(("X-Gateway-Check", "failed"),))
             return
-        self.send_snap(snap, self.path)
+        if snap.get("challenge"):
+            # Cloudflare's check, which wants a click: as a check, which EWeb
+            # knows by its cf-mitigated, with live view to click it
+            self.send_snap(snap, self.path, " (Cloudflare's check wants a click)", status=403,
+                           extra=(("cf-mitigated", "challenge"), ("X-Gateway-Check", "click")))
+            return
+        self.send_snap(snap, self.path, why)
 
-    def send_snap(self, snap, url, why=" (a snapshot)"):
+    def send_snap(self, snap, url, why=" (a snapshot)", status=200, extra=()):
         """a snapshot to the Atari, with the address it came from (its
         <base href> says the same for the page's own links)"""
         body = (snap.get("html") or "").encode("utf-8")
         packed = "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
         if packed:
             body = gzip.compress(body, 6)
-        self.note(200, len(body), why)
-        self.send_response(200)
+        self.note(status, len(body), why)
+        self.send_response(status)
+        for k, v in extra:
+            self.send_header(k, v)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if packed:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Gateway-Snapshot-URL", snap.get("url") or url)
+        if PRESS_PAGE.match(str(snap.get("press") or "")):
+            # the page as it stands in the browser's tab, whose presses
+            # are done there (POST http://webgate/press)
+            self.send_header("X-Gateway-Press-Page", snap["press"])
         self.end_headers()
         self.wfile.write(body)
 
-    def cf_answer(self, resp, conn, u, port):
-        """a 403 or 503 from Cloudflare: when it is its check, the page
-        through the Pi's browser, which passes it, and the site on the
-        browser for the visit; else, or when the browser can't, the answer
-        as it came"""
-        try:
-            first = resp.read(CHECK_MAX)
-        except (OSError, http.client.HTTPException):
-            UP.drop(u.scheme, u.hostname, port)
-            self.reply(502, "webgate: %s closed the connection\n" % u.hostname)
+    def press(self, body):
+        """POST http://webgate/press, page=TOKEN&el=N (EWeb's protocol,
+        decided 7 Dec 2026: EWeb's docs/DESIGN.md, "Presses in a
+        snapshot"): element N of the snapshot TOKEN, which the page's
+        scripts take a press of (data-gw-press), clicked in the browser's
+        tab. The answer: what changed (application/x-gateway-changes), GO
+        and the address it went to (whose snapshot is kept for the Atari's
+        next snapshot request of it), 409 when the tab is on another page,
+        404 when there is no such element or nothing changed (the click is
+        then EWeb's own). The log names the host and the outcome only"""
+        if not Config.browser:
+            self.reply(404, "webgate: presses need the Gateway's browser (webgate --browser)\n")
             return
-        check = ()
-        if len(first) < CHECK_MAX and cf_check(resp, first) and self.browser_may_open(self.path, quiet=True):
-            snap = BRIDGE.ask(self.path, Config.snapshot_wait)
-            if snap is not None and not snap.get("challenge"):
-                visiting(u.hostname, True)
-                if resp.will_close:
-                    UP.drop(u.scheme, u.hostname, port)
-                self.send_snap(snap, self.path, " (Cloudflare's check, through the browser)")
+        q = dict(parse_qsl((body or b"").decode("ascii", "replace")))
+        page, el = q.get("page", ""), q.get("el", "")
+        if not PRESS_PAGE.match(page) or not el.isdigit() or len(el) > 9:
+            self.reply(400, "webgate: expected page=TOKEN&el=N\n")
+            return
+        more = {"press": {"page": page, "el": int(el)}}
+        cookies = browser_cookies(self.headers.get_all("Cookie") or [])
+        if cookies:
+            more["cookies"] = cookies
+        got = BRIDGE.ask("", Config.snapshot_wait, **more)
+        if got is None:
+            self.reply(504, "webgate: %s\n" % BRIDGE.why())
+            return
+        host = urlsplit(str(got.get("url") or "")).hostname or "-"
+        self.where = host
+        if got.get("gone"):
+            self.reply(409, "webgate: the browser is on another page\n")
+            return
+        if got.get("html") is not None:
+            # it went to a page (or changed more than a part says): its
+            # snapshot kept for the Atari, which asks for it next; only an
+            # address the browser may open (7.3)
+            url = str(got.get("url") or "")
+            if not self.browser_may_open(url, quiet=True):
+                self.reply(403, "webgate: won't show that page\n")
                 return
-            check = (("X-Gateway-Check", "click" if snap is not None else "failed"),)
-        self.pass_on(resp, conn, u, port, first, check)
+            PRESSED.keep(self.client_address[0], url, got)
+            out = b"EWEB-CHANGES 1\nGO " + url.encode("utf-8", "replace") + b"\n"
+            self.send_body(200, out, PRESS_TYPE)
+            self.note(200, len(out), " (a press: GO)")
+            return
+        changes = got.get("changes") or []
+        out = [b"EWEB-CHANGES 1\n"]
+        for c in changes[:PRESS_MOST] if isinstance(changes, list) else []:
+            try:
+                path, tag, html = str(c["path"]), str(c["tag"]), str(c["html"]).encode("utf-8")
+            except (KeyError, TypeError):
+                continue
+            if not re.fullmatch(r"\d+(\.\d+)*", path) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9:_-]{0,40}", tag):
+                continue
+            out.append(b"R %s %s %d\n" % (path.encode(), tag.lower().encode(), len(html)) + html + b"\n")
+        if len(out) == 1:
+            self.reply(404, "webgate: nothing to press there\n")
+            return
+        data = b"".join(out)
+        packed = "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+        self.send_response(200)
+        self.send_header("Content-Type", PRESS_TYPE)
+        if packed:
+            data = gzip.compress(data, 6)
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+        self.note(200, len(data), " (a press: %d changed)" % (len(out) - 1))
 
     def pass_on(self, resp, conn, u, port, first=b"", extra=()):
         """the answer to the Atari as it comes, a piece at a time (first:

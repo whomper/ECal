@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -39,6 +40,32 @@ if b"FAIL" in data:
     sys.exit(1)
 if b"SLOW" in data:
     time.sleep(60)
+if "--password-fd" in a and b"OLD" in data:
+    # an aerapdf before --password-fd (EPDF 2.51's): the option taken for the
+    # files' names, the real ones left over
+    print("econvert: %s?" % a[-2], file=sys.stderr)
+    sys.exit(2)
+if b"LOCKED:" in data:
+    # a protected PDF: its password after LOCKED:, given through --password-fd
+    want = data.split(b"LOCKED:", 1)[1].split(b"\n", 1)[0]
+    got = None
+    if "--password-fd" in a:
+        import os
+        fd = int(a[a.index("--password-fd") + 1])
+        got = b""
+        while True:
+            b = os.read(fd, 384)
+            if not b:
+                break
+            got += b
+        # never on its command line or in its environment
+        seen = open("/proc/self/cmdline", "rb").read() + open("/proc/self/environ", "rb").read()
+        if got and got in seen:
+            print("econvert: the password was in sight", file=sys.stderr)
+            sys.exit(9)
+    if got != want:
+        print("econvert: %s: needs a password" % src, file=sys.stderr)
+        sys.exit(5)
 said = None
 if "--translate" in a:
     # a page's text through the translator, as aerapdf does
@@ -92,9 +119,9 @@ def raw(port, request, body=b""):
     return out
 
 
-def post(port, query, body):
-    head = ("POST /convert%s HTTP/1.1\r\nHost: pi\r\nContent-Length: %d\r\n\r\n" %
-            (query, len(body))).encode()
+def post(port, query, body, extra=""):
+    head = ("POST /convert%s HTTP/1.1\r\nHost: pi\r\nContent-Length: %d\r\n%s\r\n" %
+            (query, len(body), extra)).encode()
     return raw(port, head, body)
 
 
@@ -105,6 +132,30 @@ def final(answer):
     head, body = answer.split(b"\r\n\r\n", 1)
     return int(head.split()[1]), head.decode(), body
 
+
+
+class NagleTest(unittest.TestCase):
+    def test_accepted_socket_has_nodelay(self):
+        """each answer at once (TCP_NODELAY on the accepted socket, EPDF's OK
+        of 9 Dec 2026): with Nagle a kept-open connection's answers waited
+        about 44 ms for the Atari's delayed ACK"""
+        from http.server import ThreadingHTTPServer
+        seen = []
+
+        class Probe(pdfgate.Handler):
+            def handle(self):
+                seen.append(self.connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Probe)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with socket.create_connection(srv.server_address, timeout=3) as c:
+                c.recv(1)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(seen, [1])
 
 class Gate(unittest.TestCase):
     real = None
@@ -176,6 +227,82 @@ class Gate(unittest.TestCase):
         for q in ("?thumbs=0", "?thumbs=2", "?thumbs="):
             status, _, body = final(post(self.port, q, PDF))
             self.assertEqual(status, 400, q)
+
+    def test_keep(self):
+        """keep=1 (EPDF 2.50) is aerapdf's --keep-original; without it,
+        none; any other value refused"""
+        status, _, body = final(post(self.port, "?pages=mono&keep=1", PDF))
+        self.assertEqual(status, 200)
+        self.assertTrue(body.endswith(b" --keep-original"), body)
+        status, _, body = final(post(self.port, "?pages=mono", PDF))
+        self.assertNotIn(b"--keep-original", body)
+        for q in ("?keep=0", "?keep=2", "?keep=", "?keep=yes"):
+            status, _, body = final(post(self.port, q, PDF))
+            self.assertEqual(status, 400, q)
+
+    def test_truecolour(self):
+        """truecolour=1 (EPDF 2.60; decided 8 Dec 2026) is aerapdf's
+        --true-colour, for a 15 to 32-bit screen; without it, none; any
+        other value refused"""
+        status, _, body = final(post(self.port, "?pages=colour&truecolour=1", PDF))
+        self.assertEqual(status, 200)
+        self.assertTrue(body.endswith(b" --true-colour"), body)
+        status, _, body = final(post(self.port, "?pages=colour", PDF))
+        self.assertNotIn(b"--true-colour", body)
+        for q in ("?truecolour=0", "?truecolour=2", "?truecolour=", "?truecolour=yes"):
+            status, _, body = final(post(self.port, q, PDF))
+            self.assertEqual(status, 400, q)
+
+    @unittest.skipUnless(os.environ.get("AERAPDF"), "AERAPDF names no real aerapdf")
+    def test_real_keep(self):
+        """keep=1 through the real aerapdf: each page's original in the
+        result, the same bytes as aerapdf --keep-original on its own"""
+        real = os.path.abspath(os.environ["AERAPDF"])
+        fonts = os.path.abspath(os.environ.get("AERAPDF_FONTS", "/usr/share/fonts/truetype/liberation"))
+        src = os.path.join(self.dir, "small.pdf")
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "pdf",
+                                                     "small-pdf.py"), src, "2"], check=True)
+        pdfgate.Config.aerapdf, pdfgate.Config.fonts = real, fonts
+        old = pdfgate.Config.seconds
+        pdfgate.Config.seconds = 300
+        try:
+            with open(src, "rb") as f:
+                status, _, got = final(post(self.port, "?keep=1&name=small.pdf", f.read()))
+        finally:
+            pdfgate.Config.seconds = old
+        self.assertEqual(status, 200)
+        self.assertIn(b"/Original", got)
+        out = os.path.join(self.dir, "kept.pdf")
+        subprocess.run([real, "--fonts", fonts, "--keep-original", src, out], check=True, stdout=subprocess.DEVNULL)
+        with open(out, "rb") as f:
+            self.assertEqual(got, f.read())
+
+    @unittest.skipUnless(os.environ.get("AERAPDF"), "AERAPDF names no real aerapdf")
+    def test_real_truecolour(self):
+        """truecolour=1 through the real aerapdf (EPDF 2.60): every page's
+        /Colour in /DeviceRGB; 16 pens without it: the pages in those pens"""
+        real = os.path.abspath(os.environ["AERAPDF"])
+        fonts = os.path.abspath(os.environ.get("AERAPDF_FONTS", "/usr/share/fonts/truetype/liberation"))
+        src = os.path.join(self.dir, "small.pdf")
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "pdf",
+                                                     "small-pdf.py"), src, "2"], check=True)
+        pdfgate.Config.aerapdf, pdfgate.Config.fonts = real, fonts
+        old = pdfgate.Config.seconds
+        pdfgate.Config.seconds = 300
+        pens = "".join("%02x%02x%02x" % (i * 16, i * 16, i * 16) for i in range(16))
+        try:
+            with open(src, "rb") as f:
+                pdf = f.read()
+            status, _, rgb = final(post(self.port, "?pages=colour&truecolour=1&column=600&aspect=16", pdf))
+            self.assertEqual(status, 200, rgb[:200])
+            status, _, pal = final(post(self.port, "?pages=colour&column=600&aspect=16&pens=" + pens, pdf))
+            self.assertEqual(status, 200, pal[:200])
+        finally:
+            pdfgate.Config.seconds = old
+        self.assertRegex(rgb, rb"/ColorSpace /DeviceRGB /BitsPerComponent 8")
+        self.assertNotRegex(rgb, rb"/ColorSpace \[/Indexed")
+        self.assertRegex(pal, rb"/ColorSpace \[/Indexed /DeviceRGB 15 ")
+        self.assertNotRegex(pal, rb"/ColorSpace /DeviceRGB")
 
     def test_pens(self):
         """pens=, column= and aspect= (EPDF 2.41) go to aerapdf as
@@ -266,6 +393,38 @@ class Gate(unittest.TestCase):
     def test_not_a_pdf(self):
         status, _, body = final(post(self.port, "", b"GIF89a" + b"x" * 100))
         self.assertEqual((status, body), (415, b"pdfgate: not a PDF\n"))
+        # a JPEG too: aerapdf would make one a PDF (EPDF 57bccda2), but
+        # pdfgate takes PDFs only until EPDF asks for it (1.65)
+        status, _, body = final(post(self.port, "", b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"x" * 100))
+        self.assertEqual((status, body), (415, b"pdfgate: not a PDF\n"))
+
+    def test_a_word_file(self):
+        """a .doc or .docx sent is made a PDF by aera-word (LibreOffice) first,
+        then aerapdf as any PDF (decided 3 Dec 2026); without aera-word, or
+        when it can't, a plain refusal"""
+        import test_word
+        import word
+        fg = test_word.StandIn(os.path.join(self.dir, "word.sock"))
+        bg = os.path.join(self.dir, "word-bg.sock")
+        self.addCleanup(fg.close)
+        old = pdfgate.Config.word
+        self.addCleanup(setattr, pdfgate.Config, "word", old)
+        pdfgate.Config.word = word.Converter(fg.path, bg)
+        doc = test_word.docx(["a page of minutes"])
+        status, _, body = final(post(self.port, "?pages=mono&name=Minutes.docx", doc))
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body.startswith(b"%PDF-converted --progress"), body[:80])
+        self.assertIn(b"--pages mono", body)
+        self.assertEqual(fg.seen, [doc])
+        fg.error = "LibreOffice couldn't read it"
+        self.assertEqual(final(post(self.port, "", doc))[::2], (422, b"pdfgate: LibreOffice couldn't read it\n"))
+        fg.error = "the Word file took too long"
+        self.assertEqual(final(post(self.port, "", doc))[::2], (504, b"pdfgate: the Word file took too long\n"))
+        pdfgate.Config.word = word.Converter(os.path.join(self.dir, "none.sock"), bg)
+        self.assertEqual(final(post(self.port, "", doc))[::2], (503, b"pdfgate: no LibreOffice on the Gateway\n"))
+        pdfgate.Config.word = None                                       # (--no-word)
+        self.assertEqual(final(post(self.port, "", doc))[::2], (503, b"pdfgate: no LibreOffice on the Gateway\n"))
+        self.assertEqual(final(post(self.port, "", b"PK\x03\x04 not Word"))[::2], (415, b"pdfgate: not a PDF\n"))
 
     def test_too_big(self):
         old = pdfgate.Config.max_bytes
@@ -316,6 +475,125 @@ class Gate(unittest.TestCase):
             pdfgate.Config.verbose = False
         self.assertIn("POST /convert", err.getvalue())
         self.assertNotIn("SECRET", err.getvalue())
+
+    def test_password(self):
+        """a protected PDF (decided 1 Dec 2026): without its password or
+        with a wrong one 401, then with it 200; the password reaches
+        aerapdf through a pipe (the stand-in checks its command line and
+        environment) and nothing of it is logged"""
+        import base64
+        import contextlib
+        import io
+        secret = "t\u00eaa at f\u00f6ur"
+        b64 = base64.b64encode(secret.encode()).decode()
+        locked = PDF + b"LOCKED:" + secret.encode() + b"\n"
+        err = io.StringIO()
+        pdfgate.Config.verbose = True
+        try:
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(final(post(self.port, "", locked))[::2],
+                                 (401, b"pdfgate: the PDF needs a password\n"))
+                wrong = base64.b64encode(b"not-the-one").decode()
+                self.assertEqual(final(post(self.port, "", locked, "X-PDF-Password: %s\r\n" % wrong))[::2],
+                                 (401, b"pdfgate: the PDF needs a password\n"))
+                status, _, body = final(post(self.port, "", locked, "X-PDF-Password: %s\r\n" % b64))
+        finally:
+            pdfgate.Config.verbose = False
+        self.assertEqual(status, 200, body)
+        self.assertIn(b"--password-fd", body)
+        self.assertNotIn(secret.encode(), body)
+        # (pdfgate's own lines: Python's warnings name python3.13 and addresses)
+        log = "".join(line for line in err.getvalue().splitlines(True) if line.startswith("pdfgate: "))
+        self.assertIn("401", log)
+        for x in (secret, b64, "not-the-one", "X-PDF-Password", str(len(secret.encode()))):
+            self.assertNotIn(x, log)
+
+    def test_password_with_an_aerapdf_before_it(self):
+        """an aerapdf without --password-fd (EPDF 2.51's): the header gives
+        401, never a 500 or its words; without the header, as before"""
+        import base64
+        b64 = base64.b64encode(b"q7-zebra").decode()
+        self.assertEqual(final(post(self.port, "", PDF + b"OLD", "X-PDF-Password: %s\r\n" % b64))[::2],
+                         (401, b"pdfgate: the PDF needs a password\n"))
+        status, _, body = final(post(self.port, "", PDF + b"OLD"))
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"--password-fd", body)
+
+    @unittest.skipUnless(os.environ.get("AERAPDF"), "AERAPDF names no real aerapdf")
+    def test_real_password_header(self):
+        """the real aerapdf (AERAPDF) and a PDF without a password: with
+        X-PDF-Password, converted by an aerapdf that takes --password-fd
+        and 401 from one before it (EPDF 2.51's), never a 500 or a 422;
+        without the header, converted as before"""
+        import base64
+        real = os.path.abspath(os.environ["AERAPDF"])
+        fonts = os.path.abspath(os.environ.get("AERAPDF_FONTS", "/usr/share/fonts/truetype/liberation"))
+        src = os.path.join(self.dir, "small.pdf")
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "pdf",
+                                                     "small-pdf.py"), src, "1"], check=True)
+        with open(real, "rb") as f:
+            takes = b"--password-fd" in f.read()
+        pdfgate.Config.aerapdf, pdfgate.Config.fonts = real, fonts
+        old = pdfgate.Config.seconds
+        pdfgate.Config.seconds = 300
+        try:
+            with open(src, "rb") as f:
+                data = f.read()
+            self.assertEqual(final(post(self.port, "?name=small.pdf", data))[0], 200)
+            status, _, body = final(post(self.port, "?name=small.pdf", data, "X-PDF-Password: %s\r\n" %
+                                         base64.b64encode(b"q7-zebra").decode()))
+        finally:
+            pdfgate.Config.seconds = old
+        if takes:
+            self.assertEqual(status, 200, body)
+        else:
+            self.assertEqual((status, body), (401, b"pdfgate: the PDF needs a password\n"))
+
+    @unittest.skipUnless(os.environ.get("AERAPDF"), "AERAPDF names no real aerapdf")
+    def test_real_protected(self):
+        """the real aerapdf (AERAPDF) and real protected PDFs, each kind of
+        the standard security handler (tests/pdf/locked/): 401 without the
+        password and with a wrong one, converted with the user's and with
+        the owner's (decided 1 Dec 2026; R2-R4 with /P unsigned, EPDF 2.53)"""
+        import base64
+        real = os.path.abspath(os.environ["AERAPDF"])
+        fonts = os.path.abspath(os.environ.get("AERAPDF_FONTS", "/usr/share/fonts/truetype/liberation"))
+        locked = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "pdf", "locked")
+        pdfgate.Config.aerapdf, pdfgate.Config.fonts = real, fonts
+        old = pdfgate.Config.seconds
+        pdfgate.Config.seconds = 300
+        try:
+            for kind in ("rc4-40", "rc4-128", "aes-128", "aes-256"):
+                with open(os.path.join(locked, "locked-%s.pdf" % kind), "rb") as f:
+                    data = f.read()
+                need = (401, b"pdfgate: the PDF needs a password\n")
+                self.assertEqual(final(post(self.port, "", data))[::2], need, kind)
+                for pw, want in ((b"wrong-one", 401), (b"q7-zebra", 200), (b"owner-x", 200)):
+                    status, _, body = final(post(self.port, "", data, "X-PDF-Password: %s\r\n" %
+                                                 base64.b64encode(pw).decode()))
+                    self.assertEqual(status, want, (kind, pw, body[:200]))
+                    if want == 200:
+                        self.assertTrue(body.startswith(b"%PDF"), kind)
+                        self.assertNotIn(b"/Encrypt", body, kind)       # (the copy has no password)
+        finally:
+            pdfgate.Config.seconds = old
+
+    def test_password_not_base64(self):
+        self.assertEqual(final(post(self.port, "", PDF, "X-PDF-Password: *not*\r\n"))[::2],
+                         (400, b"pdfgate: the password isn't Base64\n"))
+
+    def test_password_wiped(self):
+        """the bytearray aerapdf was given is zeros afterwards"""
+        kept = []
+        real = pdfgate.Handler.password
+
+        def keep(handler):
+            pw = real(handler)
+            kept.append(pw)
+            return pw
+        with unittest.mock.patch.object(pdfgate.Handler, "password", keep):
+            final(post(self.port, "", PDF, "X-PDF-Password: c2VjcmV0\r\n"))
+        self.assertEqual(kept[0], bytearray(6))
 
     def test_waiting_told(self):
         """a second Atari, while the first converts, hears 0/1000 until its turn"""

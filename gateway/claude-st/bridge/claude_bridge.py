@@ -39,7 +39,8 @@ MOVED_CHAT = ("claude.ai has moved this chat to its new chat system, and ClaudeS
               "could not open its new part. It shows what it can, but can't add to it: "
               "to keep going, start a new chat, or continue this one on claude.ai.")
 HISTORY_MESSAGES = 14    # how much of a long chat to send to the Atari (a third
-                         # of 40, decided 26 Nov 2026: no one scrolls back further)
+                         # of 40, decided 26 Nov 2026: no one scrolls back further;
+                         # halved and back again with 1.71's follow, decided 3 Dec 2026)
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +200,7 @@ class Session:
         self.flags_sent = {}    # list item id -> the flags the Atari shows
         self._active_at = 0.0   # when the Code sessions' activity was last checked
         self.styles = False     # the Atari shows code in colour (ClaudeST 1.41 on)
+        self.files_ok = False   # it saves a chat's files (ClaudeST 2.25 on): f lines
         self.files = []         # attachments for the next message
         self._file = None       # the one coming in: [name, size, bytearray]
         link.idle = self.idle
@@ -228,6 +230,11 @@ class Session:
                 self.out("H", op[1])
             elif op[0] == "g":
                 self.out("g", op[1])
+            elif op[0] == "f":      # a file of the chat: saveable from ClaudeST 2.25 on
+                if self.files_ok:
+                    self.out("f", op[1], op[2])
+                else:
+                    self.out("g", op[2])
             elif op[0] == "c":
                 self.out("c", op[1])
 
@@ -425,6 +432,7 @@ class Session:
         self.greeted = True
         self.files, self._file = [], None   # the Atari starts afresh
         self.styles = version_at_least(version, (1, 41))
+        self.files_ok = version_at_least(version, (2, 25))
         self.notice("Loading chats...")
         self.send_list("CHATS", "Recents", self.be.list_chats())
         self.out("C", self.chat_id or "")
@@ -502,12 +510,19 @@ class Session:
             if len(msgs) > HISTORY_MESSAGES:
                 self.message("I", "%d earlier messages are not shown." % (len(msgs) - HISTORY_MESSAGES))
                 msgs = msgs[-HISTORY_MESSAGES:]
-            for role, body in msgs:
-                self.message(role, body)
+            if not self.history(msgs):
+                self.online()           # another asked for: the Atari's line is served now
+                return
             if getattr(self.be, "code_partial", False):
                 self.message("I", "This session is too long to read to its end at once: "
                              "later messages are not shown yet. Open it again to read on "
                              "from here, or open it on claude.ai.")
+            elif "W" in self.flags_sent.get(oid, "") and hasattr(self.be, "follow_code"):
+                # still at work: what it does next comes in as it happens
+                self.out("Y", "1")
+                self.notice("Claude Code is working...")
+                self.out("M", "A")
+                self.follow(lambda on_delta: self.be.follow_code(oid, on_delta))
             self.online()
             return
         self.notice("Loading chat...")
@@ -529,8 +544,9 @@ class Session:
         if len(msgs) > HISTORY_MESSAGES:
             self.message("I", "%d earlier messages are not shown." % (len(msgs) - HISTORY_MESSAGES))
             msgs = msgs[-HISTORY_MESSAGES:]
-        for role, body in msgs:
-            self.message(role, body)
+        if not self.history(msgs):
+            self.online()
+            return
         if self.readonly:
             self.message("I", MOVED_CHAT)
         self.online()
@@ -610,13 +626,8 @@ class Session:
         fmt = Formatter(self.styles)
         if self.chat_kind == "CODE":
             self.notice("Claude Code is working...")
-            try:
-                title = self.be.send_code(self.chat_id, text, lambda d: self.ops(fmt.feed(d)),
-                                          **({"files": files} if files else {}))
-            finally:
-                self.ops(fmt.finish())
-                self.out("Z")
-                self.out("Y", "0")
+            title = self.follow(lambda on_delta: self.be.send_code(
+                self.chat_id, text, on_delta, **({"files": files} if files else {})), fmt)
             if title:
                 self.out("T", title)
             self._usage_at = -1e9       # a reply uses some of the session
@@ -644,6 +655,37 @@ class Session:
             self.send_list("PROJECT", name, chats, back=True)
         self._usage_at = -1e9           # a reply uses some of the session
         self.online()
+
+    def history(self, msgs):
+        """a chat's or session's messages to the Atari; False, the rest
+        left unsent, once it asks for something else (another chat clicked
+        while this one came in, 2 Dec 2026: a slow link held the bridge in
+        this loop until all of it had gone, the Atari drawing it under the
+        new chat's title)"""
+        for role, body in msgs:
+            if self.atari_wants():
+                return False
+            self.message(role, body)
+        return True
+
+    def follow(self, run, fmt=None):
+        """RUN(on_delta), a Code session's reply followed as it comes; the
+        Atari busy (Y 1) until it ends, or until it asks for anything else
+        (another session, a message, New chat, Quit): then the reply is
+        left to run on claude.ai and the Atari's line is served at once (2
+        Dec 2026: a reply working for minutes had held everything up)"""
+        fmt = fmt or Formatter(self.styles)
+        if hasattr(self.be, "code_stop"):
+            self.be.code_stop = self.atari_wants
+        try:
+            return run(lambda d: self.ops(fmt.feed(d)))
+        finally:
+            if hasattr(self.be, "code_stop"):
+                # a reply left running is no read cut short: the next OPEN reads in full
+                self.be.code_stop, self.be.code_stopped = None, False
+            self.ops(fmt.finish())
+            self.out("Z")
+            self.out("Y", "0")
 
     def cmd_account(self, *_):
         """The Account page: plan, usage and when it resets, account details."""
@@ -763,15 +805,20 @@ class Session:
     # -- saving an artifact on the Atari --------------------------------
 
     def cmd_save(self, kind, item_id, *_):
-        """The Atari wants to save an artifact: suggest a file name; it
-        answers with FETCH once the user has picked where to save it."""
-        self.out("F", self.be.artifact_name(item_id))
+        """The Atari wants to save an artifact, or a file of the open chat
+        (FILE): suggest a file name; it answers with FETCH once the user has
+        picked where to save it."""
+        self.out("F", self.be.chat_file_name(item_id) if kind == "FILE" else self.be.artifact_name(item_id))
 
     def cmd_fetch(self, kind, item_id, *_):
         """Send the artifact as hex-encoded D lines (the first with the
         size), then G <size>. Text is converted to the Atari character
         set with CR/LF line ends."""
-        name, text = self.be.artifact_file(item_id)
+        if kind == "FILE":
+            self.notice("Fetching from claude.ai...")
+            name, text = self.be.chat_file(item_id)
+        else:
+            name, text = self.be.artifact_file(item_id)
         if isinstance(text, bytes):     # a binary file (.docx, .pdf...) as is
             data = text
         else:
@@ -784,7 +831,8 @@ class Session:
             size = b"\t%d" % len(data) if i == 0 else b""
             self.link.write(b"D\t" + data[i:i + 90].hex().upper().encode() + size + b"\n")
         self.out("G", len(data))
-        self.be.forget_artifact_data(item_id)
+        if kind != "FILE":
+            self.be.forget_artifact_data(item_id)
         self.online()
 
     def atari_wants(self):

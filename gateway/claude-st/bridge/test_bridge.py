@@ -4,6 +4,7 @@
 protocol session against the demo backend. Run: python3 -m unittest"""
 import os
 import sys
+import time
 import unittest
 import unittest.mock
 
@@ -1108,6 +1109,62 @@ class ToolSteps(unittest.TestCase):
         ]
         self.assertEqual(code_messages(ev), [("A", "Checking.\n\n\x01Ran 1 command, used 1 tool\n\nDone.")])
 
+    def test_events_with_the_message_in_internal_anthropic_catchall(self):
+        """claude.ai's newer events: the kind at the top, the message inside
+        internal_anthropic_catchall. A session mixing them with the older
+        form showed only the older messages, stopping in its middle"""
+        from backends import code_messages, event_id
+
+        def new(kind, uid, content):
+            return {"created_at": "2026-11-26T10:00:00Z", kind: {"uuid": uid, "internal_anthropic_catchall": {
+                "message": {"role": kind, "content": content}, "session_id": "s"}}}
+        ev = [
+            {"id": "1", "type": "user", "message": {"content": "an older question"}},
+            {"id": "2", "type": "assistant", "message": {"content": [{"type": "text", "text": "An older answer."}]}},
+            new("user", "u3", [{"type": "text", "text": "a newer question"}]),
+            new("assistant", "u4", [{"type": "thinking", "thinking": ""}]),
+            new("assistant", "u5", [{"type": "text", "text": "Checking."}]),
+            new("assistant", "u6", [{"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]),
+            new("user", "u7", [{"type": "tool_result", "content": "a b"}]),
+            new("assistant", "u8", [{"type": "text", "text": "The newest answer."}]),
+        ]
+        self.assertEqual(code_messages(ev), [
+            ("U", "an older question"), ("A", "An older answer."), ("U", "a newer question"),
+            ("A", "Checking.\n\n\x01Ran ls\n\nThe newest answer.")])
+        self.assertEqual(event_id(ev[-1]), "u8")
+
+    def test_turns_claude_code_sent_are_grey_lines_not_yours(self):
+        """a background task's notice, a hook, the compacted session and a
+        notice came in as user events and showed as "You", as if typed
+        (30 Nov 2026); the Mac app folds each into one line"""
+        from backends import code_messages
+
+        def new(kind, uid, content, **extra):
+            return {kind: dict({"uuid": uid, "internal_anthropic_catchall": {
+                "message": {"role": kind, "content": content}}}, **extra)}
+        note = ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n"
+                "<summary>Background command \"until [ ... ] 2&gt;/dev/null\" completed (exit code 0)</summary>\n"
+                "</task-notification>")
+        ev = [
+            new("user", "u1", "This session is being continued from a previous conversation that ran out of "
+                "context. The summary below covers the earlier portion."),
+            new("assistant", "u2", [{"type": "text", "text": "Picking up."}]),
+            new("user", "u3", [{"type": "text", "text": note}]),
+            new("assistant", "u4", [{"type": "tool_use", "name": "Bash", "input": {"command": "cat out"}}]),
+            new("user", "u5", [{"type": "text", "text": "Stop hook feedback:\nfinish the task"}]),
+            new("user", "u6", [{"type": "text", "text": "[SYSTEM NOTIFICATION - NOT USER INPUT]\nqueued"}]),
+            new("user", "u7", [{"type": "text", "text": "anything at all"}], isSynthetic=True),
+            new("user", "u8", [{"type": "text", "text": "the real question"},
+                               {"type": "text", "text": "<system-reminder>\nnot shown\n</system-reminder>"}]),
+            new("assistant", "u9", [{"type": "text", "text": "The answer."}]),
+        ]
+        self.assertEqual(code_messages(ev), [
+            ("A", "\x01Compacted the session\n\nPicking up.\n\n"
+                  "\x01Background command \"until [ ... ] 2>/dev/null\" completed (exit code 0)\n\n"
+                  "\x01Ran cat out\n\n\x01Hook re-prompted Claude\n\n\x01Claude Code notice\n\n"
+                  "\x01Claude Code notice"),
+            ("U", "the real question"), ("A", "The answer.")])
+
     def test_a_grey_line_goes_out_as_g(self):
         link = FakeLink()
         Session(link, DemoBackend()).message("A", "Looking.\n\n\x01Ran 2 commands\n\nDone.")
@@ -1352,6 +1409,26 @@ class CodeSessions(unittest.TestCase):
                 break
             self.assertLess(opens, 40)
         self.assertEqual(msgs[-1], ("A", "a19999"))
+
+    def test_an_open_through_lazybackend_reads_to_the_end(self):
+        """claude.ai's backend is always behind a LazyBackend, which passed
+        reads on but kept what was set: code_progress and code_stop never
+        reached the backend, so an open had 25 s, not CODE_LONG, and said
+        "too long to read" (27 Nov 2026)"""
+        from backends import LazyBackend
+        be, gets = self.long_session(False, n=20000)
+        self.clocked(be, secs_a_read=30.0)
+        be.chat_choice = None
+        lazy = LazyBackend(lambda: be, "claude.ai")
+        link = FakeLink()
+        s = Session(link, lazy)
+        s.cmd_open("CODE", "session_l")
+        sent = link.sent.decode("latin-1")
+        self.assertNotIn("too long to read", sent)
+        self.assertIn("steps read", sent)               # the Atari kept waiting
+        self.assertIn("a19999", sent)                   # the newest message
+        self.assertIsNone(be.code_progress)             # and taken off again
+        self.assertIsNone(be.code_stop)
 
     def test_a_long_read_stopped_by_the_atari_keeps_its_place(self):
         """anything the Atari does during an open (another chat, Reconnect)
@@ -1684,6 +1761,201 @@ class Gateway(unittest.TestCase):
             s.handle(b"HELLO\t1\t1.0")
 
 
+class RecordedCodeSession(unittest.TestCase):
+    """A claude.ai Code session made from scratch, served as claude.ai serves
+    one, through the bridge's own path (Session, LazyBackend,
+    ClaudeAiBackend): claude.ai's Code page's address (/v1/code/sessions,
+    newest first, a numeric cursor counting back, exclude_types) and the
+    older one (/v1/sessions, oldest first, after_id, has_more, before_id
+    giving nothing); events in the older form and the newer one
+    (internal_anthropic_catchall), and the stream's chatter (decided 27 Nov
+    2026, after three Code fixes in two days)"""
+
+    N = 6000
+
+    def events(self):
+        out = []
+        for i in range(self.N):
+            uid = "u%05d" % i
+            if i % 50 == 7:         # the stream's chatter, left out on request
+                out.append({"created_at": "t", "stream_event": {"uuid": uid}})
+                continue
+            kind = "user" if i % 10 == 0 else "assistant"
+            if i % 10 == 0:
+                content = "question %d" % i
+            elif i % 10 == 5:
+                content = [{"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]
+            else:
+                content = [{"type": "text", "text": "answer %d" % i}]
+            if i < self.N // 2:     # the older form
+                out.append({"id": uid, "data": {"type": kind, "message": {"role": kind, "content": content}}})
+            else:                   # the newer form
+                out.append({"created_at": "t", kind: {"uuid": uid, "internal_anthropic_catchall": {
+                    "message": {"role": kind, "content": content}}}})
+        return out
+
+    def backend(self, latest=True):
+        from backends import ClaudeAiBackend, event_id, _event_payload
+        ev = self.events()
+        ids = [event_id(e) for e in ev]
+        calls = {"latest": 0, "older": 0}
+
+        class Response:
+            def __init__(self, code, body):
+                self.status_code, self._body = code, body
+                self.content = b"{}"
+
+            def json(self):
+                return self._body
+
+        class Http:
+            def get(self, url, headers=None, params=(), timeout=None):
+                calls["latest"] += 1
+                if not latest:
+                    return Response(404, {"type": "error"})
+                p = dict(params)
+                skip = {v for k, v in params if k == "exclude_types"}
+                rows = [e for e in at_latest if e["event_type"] not in skip]
+                assert p["sort_order"] == "desc"
+                hi = int(p.get("cursor", len(rows)))
+                lo = max(hi - int(p["limit"]), 0)
+                return Response(200, {"data": rows[lo:hi][::-1],
+                                      "next_cursor": str(lo) if lo else None, "resume_cursor": str(lo)})
+
+        # the session as claude.ai's Code page's address serves it. Its shape
+        # is the one recorded on 27 Nov 2026 from a real answer (field names
+        # and types only, no content): every event in one envelope, the kind
+        # in event_type, what it carries in payload; and, between the
+        # messages, events that are none (the context's use asked and
+        # answered, background tasks, a turn's result, notifications, the
+        # rate limit, the environment's log)
+        OTHERS = [
+            ("control_request", {"request": {"subtype": "get_context_usage"}, "request_id": "r"}),
+            ("control_response", {"response": {"request_id": "r", "subtype": "success",
+                                               "response": {"totalTokens": 1, "maxTokens": 2, "percentage": 50}}}),
+            ("system", {"subtype": "background_tasks_changed", "session_id": "s",
+                        "tasks": [{"description": "x", "run_id": "r", "task_id": "t", "task_type": "shell"}]}),
+            ("result", {"subtype": "success", "is_error": False, "result": "x", "num_turns": 1, "session_id": "s",
+                        "usage": {"input_tokens": 1, "output_tokens": 1}, "origin": {"kind": "human"}}),
+            ("queued_notification", {"notification": {"content": "x", "notification_id": "n", "origin": "o",
+                                                      "priority": "next", "queued_at": "t"}}),
+            ("rate_limit_event", {"session_id": "s", "rate_limit_info": {"status": "allowed", "utilization": 0.5}}),
+            ("env_manager_log", {"data": {"category": "x", "content": "x", "level": "info", "timestamp": "t"}}),
+        ]
+
+        def envelope(kind, payload, seq):
+            payload = dict(payload, type=kind, uuid=payload.get("uuid") or "x%d" % seq)
+            return {"created_at": "t", "device_attestation_status": "x", "event_id": "e%d" % seq,
+                    "event_type": kind, "payload": payload, "sent_by_account_id": None,
+                    "sequence_num": str(seq), "source": "x"}
+
+        def served(e, seq):
+            kind, inner = _event_payload(e)
+            msg = inner.get("message") if isinstance(inner, dict) else None
+            if kind == "stream_event" or msg is None:
+                return envelope("stream_event", {"uuid": event_id(e)}, seq)
+            if kind == "assistant":
+                msg = dict(msg, type="message", id="msg", model="m", container=None, context_management=None,
+                           diagnostics=None, input_transformations=[], stop_details=None, stop_reason=None,
+                           stop_sequence=None, usage={"input_tokens": 1, "output_tokens": 1})
+            return envelope(kind, {"uuid": event_id(e), "message": msg, "session_id": "s", "timestamp": "t",
+                                   "parent_tool_use_id": None}, seq)
+
+        at_latest = []
+        for e in ev:
+            if len(at_latest) % 13 == 12:
+                kind, payload = OTHERS[len(at_latest) % len(OTHERS)]
+                at_latest.append(envelope(kind, payload, len(at_latest)))
+            at_latest.append(served(e, len(at_latest)))
+        self.latest_rows = at_latest
+
+        be = ClaudeAiBackend.__new__(ClaudeAiBackend)
+        be.http, be.org = Http(), "org"
+
+        def code(method, path, body=None, **params):
+            if not path.endswith("/events"):
+                return {"title": "Recorded"}
+            calls["older"] += 1
+            if params.get("before_id"):
+                return {"data": [], "has_more": False}
+            lo = ids.index(params["after_id"]) + 1 if params.get("after_id") else 0
+            if params.get("order"):
+                lo = 0                      # ignored, as claude.ai does
+            page = ev[lo:lo + params["limit"]]
+            return {"data": page, "has_more": lo + len(page) < len(ev),
+                    "first_id": event_id(page[0]) if page else None, "last_id": event_id(page[-1]) if page else None}
+        be._code = code
+        be._memory = lambda: {}
+        return be, calls
+
+    def open(self, be):
+        from backends import LazyBackend
+        link = FakeLink()
+        Session(link, LazyBackend(lambda: be, "claude.ai")).cmd_open("CODE", "session_r")
+        return link.sent.decode("latin-1")
+
+    def test_opens_at_the_newest_messages_from_the_newest_end(self):
+        be, calls = self.backend()
+        sent = self.open(be)
+        self.assertIn("answer %d" % (self.N - 1), sent)
+        self.assertNotIn("too long to read", sent)
+        self.assertNotIn("stream_event", sent)
+        self.assertLessEqual(calls["latest"], 3)        # a page or few, not the whole session
+        self.assertEqual(calls["older"], 0)
+        self.assertFalse(hasattr(be, "marks") and be.marks.get("session_r"))   # no place kept
+
+    def test_a_session_followed_after_opening_plays_nothing_old_again(self):
+        """opened newest first, then followed as it works: only what is new
+        comes, though the other address answers from the session's start
+        when given one of the newest-first address's ids (3 Dec 2026: a
+        working session, once open, played its old messages again)"""
+        be, calls = self.backend()
+        older = be._code
+        def code(method, path, body=None, **params):
+            params.pop("after_id", None)        # not honoured: from the start
+            return older(method, path, body, **params)
+        be._code = code
+        be.get_code_session("session_r")
+        for k, text in enumerate(("new step one", "new step two")):
+            seq = len(self.latest_rows)
+            self.latest_rows.append({
+                "created_at": "t", "event_id": "e%d" % seq, "event_type": "assistant", "sequence_num": str(seq),
+                "payload": {"type": "assistant", "uuid": "new%d" % k, "session_id": "s", "parent_tool_use_id": None,
+                            "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}})
+        self.latest_rows.append({"created_at": "t", "event_id": "end", "event_type": "result",
+                                 "payload": {"type": "result", "uuid": "end", "subtype": "success"}})
+        got = []
+        be.code_stop = None
+        be.follow_code("session_r", got.append, poll=0)
+        self.assertEqual(got, ["new step one\n\nnew step two"])     # one poll, one reply
+        # and nothing new: nothing comes, and nothing old
+        nothing, after = be._code_since("session_r", "end")
+        self.assertEqual((nothing, after), ([], "end"))
+        lost, after = be._code_since("session_r", "an id no longer there")
+        self.assertEqual((lost, after), ([], "end"))
+
+    def test_without_that_address_the_older_read_still_gets_there(self):
+        be, calls = self.backend(latest=False)
+        be.code_progress = None
+        sent = self.open(be)
+        self.assertIn("answer %d" % (self.N - 1), sent)
+        self.assertNotIn("too long to read", sent)
+        self.assertGreater(calls["older"], 1)
+
+    def test_every_attribute_the_bridge_sets_reaches_the_real_backend(self):
+        import re
+        from backends import LazyBackend
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude_bridge.py")).read()
+        names = set(re.findall(r"self\.be\.([a-z_]+) *=[^=]", src))
+        self.assertTrue(names)
+        real = type("Real", (), {})()
+        lazy = LazyBackend(lambda: real, "claude.ai")
+        for n in sorted(names):
+            setattr(lazy, n, n)
+            self.assertEqual(getattr(real, n, None), n, n)
+            self.assertNotIn(n, vars(lazy))
+
+
 class LongOpenOverTcp(unittest.TestCase):
     """A Code session read for a long time (up to CODE_LONG): the Atari's
     PINGs are answered meanwhile, and anything else it sends, or a new
@@ -2009,6 +2281,103 @@ class Attachments(unittest.TestCase):
         self.assertEqual(urls, ["https://claude.ai/api/o1/upload",
                                 "https://claude.ai/api/organizations/o1/conversations/c1/wiggle/upload-file"])
 
+    def test_a_working_reply_never_holds_up_the_atari(self):
+        """a Code reply can run for many minutes; whatever the Atari asks
+        meanwhile (another session, a message, a new connection after
+        ClaudeST was quit) stops following it at once, and the Atari's line
+        is served next (2 Dec 2026: Sending... and Loading... never ended)"""
+        be, calls = CodeSessions().backend()
+        be.get_code_session("session_b")
+        link = FakeLink()
+        s = Session(link, be)
+        s.chat_id, s.chat_kind = "session_b", "CODE"
+        link.buf = b"OPEN\tCODE\tsession_a\n"     # sent while Claude works
+        start = time.time()
+        s.handle(b"SEND\tand the tests?")
+        self.assertLess(time.time() - start, 1)
+        self.assertFalse(be.code_stopped)       # the next OPEN is read in full
+        self.assertIsNone(be.code_stop)
+        self.assertIn([b"Y", b"0"], link.lines())
+        self.assertNotIn(b"hasn't answered", link.sent)
+        self.assertEqual(link.buf, b"OPEN\tCODE\tsession_a\n")   # left for the loop to serve
+        # the message itself went to claude.ai
+        self.assertEqual(len([c for c in calls if c[0] == "post"]), 1)
+        # and the session asked for meanwhile opens (the demo's reads don't clear code_stopped)
+        link.sent, link.buf = b"", b""
+        s.handle(b"OPEN\tCODE\tsession_a")
+        self.assertIn([b"C", b"session_a"], link.lines())
+
+    def test_a_long_chat_sends_its_last_fourteen(self):
+        """14 sent to the Atari, and 20 messages' worth read from claude.ai
+        for a Code session (halved and back again, decided 3 Dec 2026)"""
+        import inspect
+        import claude_bridge
+        from backends import ClaudeAiBackend, DemoBackend
+        self.assertEqual(claude_bridge.HISTORY_MESSAGES, 14)
+        self.assertEqual(inspect.signature(ClaudeAiBackend._code_events).parameters["want"].default, 20)
+        be = DemoBackend()
+        cid = be.list_chats()[0][0]
+        be.get_chat = lambda chat_id: ("Long", [("U" if i % 2 == 0 else "A", "m%02d" % i) for i in range(30)])
+        link = FakeLink()
+        Session(link, be).handle(("OPEN\tCHAT\t%s" % cid).encode())
+        self.assertIn(b"16 earlier messages are not shown.", link.sent)
+        self.assertNotIn(b"m15", link.sent)
+        self.assertIn(b"m16", link.sent)
+        self.assertIn(b"m29", link.sent)
+
+    def test_a_chat_coming_in_stops_for_the_next(self):
+        """another chat clicked while one comes in: the rest of the first is
+        not sent, and the Atari's line is served next (2 Dec 2026)"""
+        from backends import DemoBackend
+        be = DemoBackend()
+        cid = be.list_chats()[0][0]
+        be.get_chat = lambda chat_id: ("Long", [("U", "q%d" % i) if i % 2 == 0 else ("A", "a%d" % i)
+                                                for i in range(30)])
+        link = FakeLink()
+        s = Session(link, be)
+        sent = []
+        orig = s.message
+        def message(role, body):
+            sent.append(body)
+            if len(sent) == 3:
+                link.buf = b"OPEN\tCHAT\tother\n"     # clicked meanwhile
+            orig(role, body)
+        s.message = message
+        s.handle(("OPEN\tCHAT\t%s" % cid).encode())
+        self.assertEqual(len(sent), 3)
+        self.assertNotIn(b"a29", link.sent)
+        self.assertIn(b"S", [l[0] for l in link.lines()[-3:]])     # the command's end, as always
+        self.assertEqual(link.buf, b"OPEN\tCHAT\tother\n")
+
+    def test_a_session_still_at_work_is_followed_when_opened(self):
+        be, calls = CodeSessions().backend()
+        followed = []
+        be.follow_code = lambda sid, on_delta, **kw: (followed.append(sid), on_delta("Still on it."))[1]
+        link = FakeLink()
+        s = Session(link, be)
+        s.flags_sent["session_b"] = "W"
+        s.handle(b"OPEN\tCODE\tsession_b")
+        self.assertEqual(followed, ["session_b"])
+        lines = link.lines()
+        self.assertIn([b"Y", b"1"], lines)
+        self.assertIn(b"Still on it.", link.sent)
+        self.assertIn([b"Y", b"0"], lines)
+        link.sent = b""
+        s.flags_sent["session_b"] = ""            # done: opened, not followed
+        s.handle(b"OPEN\tCODE\tsession_b")
+        self.assertEqual(followed, ["session_b"])
+        self.assertNotIn([b"Y", b"1"], link.lines())
+
+    def test_following_stops_on_the_atari_alone(self):
+        be, _ = CodeSessions().backend()
+        asks = iter([False, False, True])
+        be.code_stop = lambda: next(asks)
+        start = time.time()
+        self.assertTrue(be._nap(5))
+        self.assertLess(time.time() - start, 1)
+        be.code_stop = None
+        self.assertFalse(be._nap(0))
+
     def test_code_session_blocks(self):
         from backends import Attachment
         be, calls = CodeSessions().backend()
@@ -2130,3 +2499,138 @@ class KeepingUpToDate(unittest.TestCase):
         s._usage_at -= Session.IDLE_CHECK_EVERY
         s.idle()
         self.assertEqual(link.sent, b"")
+
+
+class ChatFiles(unittest.TestCase):
+    """A chat's files, those you attached and those Claude made: an f line
+    each for ClaudeST 2.25 on (a grey line before), saved by SAVE FILE and
+    FETCH FILE (decided 9 Dec 2026)."""
+
+    def open_d2(self, version):
+        link = FakeLink()
+        s = Session(link, DemoBackend())
+        s.handle(b"HELLO\t1\t" + version)
+        link.sent = b""
+        s.handle(b"OPEN\tCHAT\td2")
+        return s, link
+
+    def test_a_new_claudest_gets_the_files_by_id(self):
+        s, link = self.open_d2(b"2.25")
+        files = [l for l in link.lines() if l[0] == b"f"]
+        self.assertEqual([l[2] for l in files],
+                         [b"Attached LOOP.LST", b"File loop_fast.lst", b"File timing.png"])
+        self.assertTrue(all(len(l[1]) <= 39 for l in files))
+        self.assertNotIn(b"Attached LOOP.LST", [l[1] for l in link.lines() if l[0] == b"g"])
+
+    def test_an_older_claudest_sees_them_grey_as_before(self):
+        s, link = self.open_d2(b"2.24")
+        self.assertFalse([l for l in link.lines() if l[0] == b"f"])
+        self.assertIn([b"g", b"Attached LOOP.LST"], link.lines())
+
+    def test_save_and_fetch_a_text_file(self):
+        s, link = self.open_d2(b"2.25")
+        fid = [l for l in link.lines() if l[0] == b"f"][1][1]
+        link.sent = b""
+        s.handle(b"SAVE\tFILE\t" + fid)
+        self.assertEqual(link.lines(), [[b"F", b"LOOP_FAS.LST"]])
+        link.sent = b""
+        s.handle(b"FETCH\tFILE\t" + fid)
+        lines = link.lines()
+        data = bytes.fromhex("".join(l[1].decode() for l in lines if l[0] == b"D"))
+        self.assertEqual(data, b"FOR i%=1 TO 1000\r\n  PLOT i%,100\r\nNEXT i%\r\n")
+        self.assertIn([b"G", str(len(data)).encode()], lines)
+
+    def test_a_binary_file_reaches_the_atari_unchanged(self):
+        s, link = self.open_d2(b"2.25")
+        fid = [l for l in link.lines() if l[0] == b"f"][2][1]
+        link.sent = b""
+        s.handle(b"FETCH\tFILE\t" + fid)
+        data = bytes.fromhex("".join(l[1].decode() for l in link.lines() if l[0] == b"D"))
+        self.assertEqual(data, b"\x89PNG\r\n\x1a\n" + bytes(range(256)))
+
+    def test_an_unknown_file_says_so(self):
+        s, link = self.open_d2(b"2.25")
+        link.sent = b""
+        s.handle(b"SAVE\tFILE\tFnothing")
+        self.assertIn(b"open the chat again", link.sent)
+
+    def test_the_formatter_takes_a_file_line(self):
+        self.assertEqual(format_text("Here:\n\n\x02F1\tFile a.py"),
+                         [("P", "Here:"), ("B",), ("P", ""), ("B",), ("f", "F1", "File a.py")])
+
+    def claudeai(self, responses):
+        from backends import ClaudeAiBackend
+        be = ClaudeAiBackend.__new__(ClaudeAiBackend)
+        be.org = "org"
+        asked = []
+
+        class Resp:
+            def __init__(self, code, content=b""):
+                self.status_code, self.content = code, content
+
+        def get(url, timeout=0):
+            asked.append(url)
+            for part, r in responses:
+                if part in url:
+                    return Resp(*r)
+            return Resp(404)
+        be.http = type("H", (), {"get": lambda self, url, timeout=0: get(url, timeout)})()
+        return be, asked
+
+    def test_claudeai_finds_attached_and_made_files(self):
+        be, asked = self.claudeai([("/files/u1/document", (200, b"%PDF-1.4"))])
+        user = {"sender": "human", "attachments": [{"file_name": "notes.txt", "extracted_content": "hi\nthere"}],
+                "files_v2": [{"file_name": "spec.pdf", "file_uuid": "u1",
+                              "document_asset": {"url": "/api/org/files/u1/document"}}]}
+        claude = {"sender": "assistant", "content": [
+            {"type": "text", "text": "[Your letter](computer:///mnt/user-data/outputs/Cover%20Letter.docx)"},
+            {"type": "tool_use", "name": "present_files",
+             "input": {"filepaths": ["/mnt/user-data/outputs/chart.png"]}}]}
+        text = be._files_of("c1", user) + be._files_of("c1", claude)
+        labels = [l.split("\t")[1].strip() for l in text.split("\x02")[1:]]
+        self.assertEqual(labels, ["Attached notes.txt", "Attached spec.pdf",
+                                  "File Cover Letter.docx", "File chart.png"])
+        ids = [l.split("\t")[0] for l in text.split("\x02")[1:]]
+        self.assertEqual(be.chat_file(ids[0]), ("NOTES.TXT", "hi\nthere"))
+        self.assertEqual(be.chat_file(ids[1]), ("SPEC.PDF", b"%PDF-1.4"))
+        self.assertEqual(asked, ["https://claude.ai/api/org/files/u1/document"])
+
+    def test_claudeai_a_made_file_from_the_chats_file_store(self):
+        be, asked = self.claudeai([("wiggle/download-file", (200, b"PK\x03\x04"))])
+        text = be._files_of("c1", {"sender": "assistant", "content": [
+            {"type": "text", "text": "[x](computer:///mnt/user-data/outputs/a.docx)"}]})
+        fid = text.split("\x02")[1].split("\t")[0]
+        self.assertEqual(be.chat_file(fid), ("A.DOC", b"PK\x03\x04"))
+        self.assertIn("path=%2Fmnt%2Fuser-data%2Foutputs%2Fa.docx", asked[0])
+
+    def test_claudeai_says_what_it_tried(self):
+        be, asked = self.claudeai([])
+        text = be._files_of("c1", {"sender": "human", "files_v2": [
+            {"file_name": "p.png", "file_uuid": "u2", "preview_asset": {"url": "/api/org/files/u2/preview"}}]})
+        fid = text.split("\x02")[1].split("\t")[0]
+        with self.assertRaises(RuntimeError) as e:
+            be.chat_file(fid)
+        self.assertNotIn("p.png", str(e.exception))     # the log takes it too (guideline 7.3)
+        self.assertIn("HTTP 404", str(e.exception))
+        self.assertIn("not in the chat's file store", str(e.exception))
+
+    def test_claudeai_never_sends_the_key_to_another_host(self):
+        be, asked = self.claudeai([("", (200, b"x"))])
+        text = be._files_of("c1", {"sender": "human", "files_v2": [
+            {"file_name": "a.png", "file_uuid": "u3",
+             "document_asset": {"url": "http://claude.ai/api/org/files/u3/document"},
+             "preview_asset": {"url": "https://other.example/api/org/files/u3/preview"},
+             "preview_url": "//other.example/p"}]})
+        fid = text.split("\x02")[1].split("\t")[0]
+        be._download = lambda a: (_ for _ in ()).throw(RuntimeError("no"))
+        with self.assertRaises(RuntimeError) as e:
+            be.chat_file(fid)
+        self.assertEqual(asked, [])          # the session key went nowhere
+        self.assertEqual(str(e.exception).count("not claude.ai's"), 3)
+
+    def test_claudeai_a_failed_download_names_no_file(self):
+        be, asked = self.claudeai([])
+        with self.assertRaises(RuntimeError) as e:
+            be._download({"conv": "c1", "path": "/mnt/user-data/outputs/secret plan.docx"})
+        self.assertNotIn("secret", str(e.exception))
+        self.assertIn("HTTP 404", str(e.exception))
