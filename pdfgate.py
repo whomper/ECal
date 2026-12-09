@@ -22,7 +22,10 @@ back the converted PDF, the same file EConvert would have written
   with one line "pdfgate: why". The options are all optional (name: the
   PDF's own name, as the result records it; "in.pdf"); anything else is
   refused (400). thumbs=1 (the only value) gives each page a preview, a
-  /Thumb (EPDF 2.33; decided 15 Nov 2026: off unless asked). pages is none,
+  /Thumb (EPDF 2.33; decided 15 Nov 2026: off unless asked). keep=1 (the
+  only value) keeps each page's original in the result, /AERA /Original,
+  so the result is about the original's size bigger (EPDF 2.50; decided
+  29 Nov 2026: Keep the original pages, off unless asked). pages is none,
   mono, colour or colouronly (EPDF 2.8,
   decided 10 Nov 2026: only the pages with colour get /Colour, the others
   keep their /Mono; needs EPDF 2.8's aerapdf or later). pens=HEX (6 lower-case
@@ -44,6 +47,14 @@ and X-Translate-Same: 1 when every page was in CODE already. Refused as
 translation service is busy" or 504. Pages the conversion's time didn't
 reach come as they were. Without translate, nothing changes.
 
+A password-protected PDF (decided 1 Dec 2026; EPDF's docs/PI-GATEWAY.md):
+the password comes as "X-PDF-Password: BASE64" (its UTF-8 bytes), never
+in the query. It goes to aerapdf through an inherited pipe
+(--password-fd N), never on its command line or in its environment, and
+is never logged, not even its length. A PDF that needs one, without it
+or with a wrong one, is 401 "pdfgate: the PDF needs a password" (aerapdf's
+exit 5); the Atari asks again. The converted copy has no password.
+
 The rules are aeragate's: the home network only, or --allow; the log says
 who converted how much, never the file's name or what is in it. One
 conversion at a time (--jobs): an Atari that waits for its turn is told so
@@ -55,6 +66,7 @@ Standard Python 3 only.
 """
 
 import argparse
+import binascii
 import os
 import re
 import resource
@@ -69,6 +81,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import aeragate  # noqa: E402
+import word  # noqa: E402
 
 VERSION = "1.0"
 PIECE = 65536
@@ -87,6 +100,7 @@ class Config:
     tmp = None
     verbose = False
     translator = os.path.join(os.path.dirname(os.path.abspath(__file__)), "translateclient.py")
+    word = None                         # a word.Converter: Word files made PDFs first (decided 3 Dec 2026)
 
 
 # the options EConvert has, each as aerapdf's flag; values checked
@@ -100,6 +114,8 @@ OPTIONS = {
     "name": (None, None),               # the PDF's own name, kept in the result's AERA entry
     "translate": ("--translate", None),     # a language, ISO 639-1
     "thumbs": ("--thumbs", ("1",)),         # each page's preview (EPDF 2.33; decided 15 Nov 2026)
+    "keep": ("--keep-original", ("1",)),    # each page's original kept, /AERA /Original (EPDF 2.50; 29 Nov 2026)
+    "truecolour": ("--true-colour", ("1",)),   # true-colour screen's pages (EPDF 2.60; decided 8 Dec 2026)
     # Faster display (EPDF 2.41; decided 17 Nov 2026): the Atari's screen's
     # pens by hardware register (2 to 256, 6 hex digits each), EPDF's text
     # column in pixels and a pixel's height to its width x 16; each picture
@@ -147,7 +163,7 @@ def flags(query):
         if k == "double":
             if v == "0":
                 out.append("--normal-pages")
-        elif k == "thumbs":
+        elif k in ("thumbs", "keep", "truecolour"):
             out.append(flag)
         else:
             out += [flag, v]
@@ -177,6 +193,9 @@ def limits(pid):
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "pdfgate/" + VERSION
+    # each answer's head at once (TCP_NODELAY): with Nagle the body, or a
+    # kept-open connection's next answer, waited for the Atari's delayed ACK
+    disable_nagle_algorithm = True
     timeout = 120                       # a connection silent this long is closed
 
     def log_message(self, fmt, *args):
@@ -248,16 +267,40 @@ class Handler(BaseHTTPRequestHandler):
         if size > Config.max_bytes:
             self.reply(413, "pdfgate: the PDF is over %d MB\n" % (Config.max_bytes >> 20))
             return
-        if not which():
-            self.reply(503, "pdfgate: no aerapdf\n")
-            return
-        work = tempfile.mkdtemp(prefix="pdfgate-", dir=Config.tmp)
+        password = self.password()
         try:
-            self.convert(work, size, *got)
+            if password is False:
+                self.reply(400, "pdfgate: the password isn't Base64\n")
+                return
+            if not which():
+                self.reply(503, "pdfgate: no aerapdf\n")
+                return
+            work = tempfile.mkdtemp(prefix="pdfgate-", dir=Config.tmp)
+            try:
+                self.convert(work, size, *got, password=password)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            wipe(password)
 
-    def convert(self, work, size, args, name):
+    def password(self):
+        """X-PDF-Password's bytes in a bytearray (wiped once aerapdf has
+        them and at the request's end), None without it, False if it isn't
+        Base64. Best effort only: Python's header parsing and decoding make
+        copies that can't be wiped, so they are kept as few and as short-
+        lived as can be (the header taken out of the parsed headers at once)"""
+        if "X-PDF-Password" not in self.headers:
+            return None
+        value = self.headers.get("X-PDF-Password", "")
+        del self.headers["X-PDF-Password"]
+        try:
+            return bytearray(binascii.a2b_base64(value.strip().encode("ascii")))
+        except (binascii.Error, UnicodeEncodeError):
+            return False
+        finally:
+            del value
+
+    def convert(self, work, size, args, name, password=None):
         # the PDF under its own name (the result's AERA entry names it), and
         # the result, each in a folder of its own, so no name can meet another
         os.mkdir(os.path.join(work, "in"))
@@ -276,9 +319,14 @@ class Handler(BaseHTTPRequestHandler):
             self.note(400, got, 0, " (cut off)")
             return
         with open(src, "rb") as f:
-            if not f.read(1024).lstrip(b"\x00\t\n\r ").startswith(b"%PDF-"):
-                self.reply(415, "pdfgate: not a PDF\n", got)
-                return
+            is_pdf = f.read(1024).lstrip(b"\x00\t\n\r ").startswith(b"%PDF-")
+        is_word = not is_pdf and word.word_file(src)
+        if not is_pdf and not is_word:
+            self.reply(415, "pdfgate: not a PDF\n", got)
+            return
+        if is_word and (Config.word is None or not Config.word.available()):
+            self.reply(503, "pdfgate: no LibreOffice on the Gateway\n", got)
+            return
         if not self.wait_turn():
             self.close_connection = True
             self.note(499, got, 0, " (the Atari went away while waiting)")
@@ -286,7 +334,11 @@ class Handler(BaseHTTPRequestHandler):
         t0 = time.monotonic()
         tr = {}
         try:
-            status, text = self.run(args, src, dst, t0, tr)
+            status, text = 200, None
+            if is_word:
+                status, text, src = self.from_word(src, work)
+            if status == 200:
+                status, text = self.run(args, src, dst, t0, tr, password)
         finally:
             Config.jobs.release()
         if status == 499:
@@ -327,11 +379,36 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         return True
 
-    def run(self, args, src, dst, t0, tr):
+    def from_word(self, src, work):
+        """a Word document made a PDF by aera-word (LibreOffice), under the
+        same name for aerapdf: (200, None, the PDF), or (status, "pdfgate:
+        why", None); "0/1000" every 20 seconds while it works"""
+        os.mkdir(os.path.join(work, "word"))
+        made = os.path.join(work, "word", os.path.basename(src))
+
+        def beat():
+            self.wfile.write(b"HTTP/1.1 102 Processing\r\nX-Progress: 0/1000\r\n\r\n")
+            self.wfile.flush()
+        try:
+            Config.word.to_pdf(src, made, beat=beat)
+        except OSError:
+            return 499, "pdfgate: the Atari went away\n", None
+        except word.WordError as e:
+            why = str(e)
+            status = 503 if why.startswith("no LibreOffice") else 504 if "too long" in why else 422
+            return status, "pdfgate: %s\n" % why, None
+        return 200, None, made
+
+    def run(self, args, src, dst, t0, tr, password=None):
         """aerapdf on src: (200, None), or (status, "pdfgate: why"); tr gets
         the translation's language ("from") and whether it was all in it
-        ("same")"""
-        cmd = [Config.aerapdf, "--progress", "--fonts", Config.fonts] + args + [src, dst]
+        ("same"); password (a bytearray) to aerapdf through a pipe"""
+        cmd = [Config.aerapdf, "--progress", "--fonts", Config.fonts] + args
+        fds = ()
+        if password is not None:
+            fds = os.pipe()
+            cmd += ["--password-fd", str(fds[0])]
+        cmd += [src, dst]
         env = None
         if "--translate" in args:
             to = args[args.index("--translate") + 1]
@@ -343,9 +420,22 @@ class Handler(BaseHTTPRequestHandler):
                        TRANSLATECLIENT_UNTIL="%.0f" % (time.time() + Config.seconds - last))
         try:
             p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.PIPE, cwd=os.path.dirname(src), env=env)
+                                 stderr=subprocess.PIPE, cwd=os.path.dirname(src), env=env,
+                                 pass_fds=fds[:1])
         except OSError:
+            for fd in fds:
+                os.close(fd)
             return 503, "pdfgate: no aerapdf\n"
+        if fds:
+            # the password, then the pipe closed (it is far under the pipe's
+            # buffer: the write never waits on aerapdf), then wiped
+            os.close(fds[0])
+            try:
+                os.write(fds[1], password)
+            except OSError:
+                pass
+            os.close(fds[1])
+            wipe(password)
         try:
             limits(p.pid)
         except OSError:
@@ -381,6 +471,10 @@ class Handler(BaseHTTPRequestHandler):
             timer.cancel()
         if p.returncode == 0 and os.path.exists(dst):
             return 200, None
+        if p.returncode == 5 or (fds and p.returncode == 2 and re.fullmatch(r"econvert: .*\?", said)):
+            # (5: none or a wrong one; 2 with "econvert: ARG?": an aerapdf
+            # before --password-fd, EPDF 2.51's, which can't open it either)
+            return 401, "pdfgate: the PDF needs a password\n"
         if time.monotonic() - t0 >= Config.seconds or p.returncode in (-9, -24):
             return 504, "pdfgate: the PDF took over %d s\n" % Config.seconds
         if env and p.returncode == 2:
@@ -402,6 +496,12 @@ class Handler(BaseHTTPRequestHandler):
         return 422, "pdfgate: %s\n" % said
 
 
+def wipe(secret):
+    """a bytearray's bytes overwritten with zeros (a password once used)"""
+    if isinstance(secret, bytearray):
+        secret[:] = bytes(len(secret))
+
+
 def parser():
     """the command line (aera-gateway reads a service's settings with it)"""
     ap = argparse.ArgumentParser(description="PDFs converted for EConvert and EPDF on the Atari")
@@ -418,6 +518,8 @@ def parser():
     ap.add_argument("--jobs", type=int, default=1, help="conversions at once")
     ap.add_argument("--tmp", help="where the PDFs are kept while they are converted")
     ap.add_argument("--translator", default=Config.translator, help="aerapdf's translator (translateclient)")
+    ap.add_argument("--no-word", action="store_true",
+                    help="Word files not taken (the Pi has no LibreOffice for them: install pdf --no-word)")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap
 
@@ -433,6 +535,7 @@ def main(argv=None):
     Config.tmp = a.tmp
     Config.translator = os.path.abspath(a.translator)
     Config.verbose = a.verbose
+    Config.word = None if a.no_word else word.Converter()
     srv = ThreadingHTTPServer((a.bind, a.port), Handler)
     srv.daemon_threads = True
     aeragate.say("pdfgate %s listening on %s:%d" % (VERSION, a.bind, a.port))
