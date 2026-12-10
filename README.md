@@ -27,7 +27,7 @@ whatever you're doing: on an ST, STE, TT or Falcon, and on a FireBee or a Falcon
 
 ECal is the first calendar on the Atari to sync with iCloud.
 
-![ECal's month view on a Falcon in 256 colours: the Home, Work and Family calendars in red, olive and yellow, the calendar list and a small month on the left](docs/month.png)
+![ECal's week view on a Falcon in 256 colours: a busy week of four calendars, Home, Work, Family and Atari club in red, olive, yellow and green, a fair all day for three days, and today's line at late morning](docs/showcase-week.png)
 
 ## Getting started
 
