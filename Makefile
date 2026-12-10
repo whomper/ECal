@@ -371,6 +371,10 @@ REPLAYSRC   := common/tests/fuzz/fuzz_net.c common/tests/fuzz/replay.c
 $(OBJDIR)/replay_%: tests/fuzz/fuzz_%.c $(HOSTSRC) $(HDRS) $(HOSTLIB) $(REPLAYSRC) | $(OBJDIR)
 	$(HOSTCC) $(REPLAYFLAGS) -o $@ $< $(HOSTSRC) $(REPLAYSRC) $(HOSTLIB)
 
+# a turn between an answer's head and its body (conn_rest), on fuzz_net.c's network
+$(OBJDIR)/httprest: tests/httprest.c $(HOSTSRC) $(HDRS) $(HOSTLIB) common/tests/fuzz/fuzz_net.c | $(OBJDIR)
+	$(HOSTCC) $(REPLAYFLAGS) -o $@ tests/httprest.c $(HOSTSRC) common/tests/fuzz/fuzz_net.c $(HOSTLIB)
+
 # a series' occurrences the same with and without the jump to the range
 RRJUMP_SRC := tests/rrjump.c src/rrule.c src/ics.c common/src/ctime.c common/src/tz.c common/src/util.c \
               common/src/charset.c tests/host/plat_posix.c tests/host/version_host.c
@@ -382,8 +386,9 @@ rrjump-m68k: $(RRJUMP_SRC) | $(OBJDIR)
 	m68k-linux-gnu-gcc -m68000 -O2 -static -w -Isrc -Icommon/src -o $(OBJDIR)/rrjump-m68k $(RRJUMP_SRC)
 	qemu-m68k $(OBJDIR)/rrjump-m68k
 
-test: $(OBJDIR)/unit $(addprefix $(OBJDIR)/replay_,$(FUZZERS)) $(OBJDIR)/cal-cli $(OBJDIR)/rrjump
+test: $(OBJDIR)/unit $(addprefix $(OBJDIR)/replay_,$(FUZZERS)) $(OBJDIR)/cal-cli $(OBJDIR)/rrjump $(OBJDIR)/httprest
 	$(OBJDIR)/unit
+	$(OBJDIR)/httprest
 	$(OBJDIR)/rrjump
 	CLI=$(OBJDIR)/cal-cli tests/alarms.sh
 	CLI=$(OBJDIR)/cal-cli tests/snaptest.sh

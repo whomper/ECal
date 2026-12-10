@@ -454,6 +454,12 @@ static int exchange(const HTTPREQ *rq, const URL *u, const char *auth, HTTPRESP 
 		if (rs->status >= 200 || rs->status < 100)
 			break;
 	}
+	/* a turn between the head and the body (common's http.c, 18fc36f5):
+	   the head's lines come a byte at a time (conn_getline), and with the
+	   body after them in the same slice an answer's tail took a stock
+	   Falcon 40-80 ms between event calls, over a 68030's 50 (EBackup,
+	   8 Dec 2026) */
+	conn_rest();
 	/* an HTTP/1.0 server closes after the answer unless it says otherwise */
 	if (http10 && !h->keep_alive)
 		h->close_after = 1;
