@@ -50,7 +50,8 @@ static const TLS_HOST host = {
 	pf_open, pf_read, pf_write, pf_seek, pf_close, pf_size, pf_load, pf_save, pf_remove,
 	pf_entropy, pf_ms, now,
 	conn_log,
-	tos_supexec, get_cookie
+	tos_supexec, get_cookie,
+	&conn_flowing
 };
 
 static long cpu;

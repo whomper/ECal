@@ -2,10 +2,10 @@
  * Copyright (C) 2026 AERA | Erez Yaary */
 /*
  * crc32.c - CRC-32 a byte at a time from a 1 KB table (crc32.h). On a
- * 68000 a byte is a load, an eor, a table read and a shift by 8 (no
- * multiply or divide: no __mulsi3 or *di3 is called; tests/crc32 checks):
- * about 40 cycles a byte by its instructions, some 200 KB/s at 8 MHz (an
- * estimate, not a measurement), ahead of what an ST's network carries.
+ * 68000 to a 68060 the loop is written by hand (84 cycles a byte on a
+ * 68000 by its instructions; tests/crc32's bench measures it in Hatari);
+ * elsewhere (the ColdFire, this computer) it is C. No multiply or divide
+ * either way: no __mulsi3 or *di3 is called (tests/crc32 checks).
  * The table is constant, in the program's read-only data.
  */
 #include "crc32.h"
@@ -81,7 +81,33 @@ unsigned long crc32_update(unsigned long crc, const void *p, long n)
 {
 	const unsigned char *b = p;
 	unsigned long c = crc ^ 0xFFFFFFFFUL;
+#if defined(__m68k__) && !defined(__mcoldfire__)
+	/* the 68000 to the 68060: the loop by hand, 84 cycles a byte on a 68000 by its instructions (gcc's
+	   took some 140: andi.l #255, two add.l, a long count compared and branched; EBackup measured 17 ms a
+	   KB on an 8 MHz ST, 9 Dec 2026). dbra counts a word: at most 65536 bytes a pass. Not on the ColdFire,
+	   which has no dbra and no move.l with a word index: the C loop there */
+	while (n > 0) {
+		long k = n > 65536L ? 65536L : n;
+		unsigned short left = (unsigned short)(k - 1);
+		unsigned long t;
+		n -= k;
+		__asm__ volatile(
+			"1:	moveq	#0,%[t]\n\t"
+			"	moveb	%[b]@+,%[t]\n\t"
+			"	eorb	%[c],%[t]\n\t"
+			"	addw	%[t],%[t]\n\t"
+			"	addw	%[t],%[t]\n\t"
+			"	lsrl	#8,%[c]\n\t"
+			"	movel	%[tab]@(0,%[t]:w),%[t]\n\t"
+			"	eorl	%[t],%[c]\n\t"
+			"	dbra	%[left],1b"
+			: [c] "+d"(c), [b] "+a"(b), [left] "+d"(left), [t] "=&d"(t)
+			: [tab] "a"(crc_tab)
+			: "cc", "memory");
+	}
+#else
 	while (n-- > 0)
 		c = crc_tab[(unsigned char)(c ^ *b++)] ^ (c >> 8);
+#endif
 	return c ^ 0xFFFFFFFFUL;
 }
