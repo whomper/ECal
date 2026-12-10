@@ -420,7 +420,12 @@ itest: $(OBJDIR)/cal-cli
 clean:
 	rm -rf $(OBJDIR) $(BIN) dist
 
-.PHONY: icons fakeguide fakecontact holdfront all help dist test itest fuzz clean profile rrjump-m68k oddaccess FORCE
+# the showcase pictures (the guidelines 1.5): docs/showcase-*.png, on the
+# reference configuration, Falcon-4:256 with TOS 4.04 and NVDI
+shots: all $(OBJDIR)/cal-cli
+	AERA_WITH_NVDI=1 python3 tests/hatari/showcase.py $(OBJDIR)/shots --update
+
+.PHONY: icons fakeguide fakecontact holdfront all help dist test itest fuzz clean profile rrjump-m68k oddaccess shots FORCE
 
 # ---- the core as ColdFire code (the FireBee edition, guidelines 7.4) ----
 # tests/rrjump.c (the parser, a series' occurrences, the time zones) and

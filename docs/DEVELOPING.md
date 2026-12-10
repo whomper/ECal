@@ -142,6 +142,10 @@ TZ=America/New_York tests/hatari/docs_shots.py WORK --update [--help-picture]
                                                   # the screenshots in docs/ (Falcon:256, and
                                                   # st-mono.png on ST:mono; EmuTOS); with
                                                   # --help-picture docs/help/WINDOW.IMG (Falcon:16)
+make shots                                        # the showcase pictures, docs/showcase-*.png: a busy
+                                                  # week and one event open, on Falcon-4:256 with
+                                                  # TOS 4.04 and NVDI; everything in them made by
+                                                  # tests/hatari/showcase.py, names made up
 ```
 
 Which machines a change passes (the family's guidelines): the accessory's rigs on `ST` and `ST-1`, in
