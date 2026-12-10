@@ -6,6 +6,6 @@
    by symbol against 2.59's ELF with common/tools/profpad.py). When
    tls_ovl changes size again, size it again the same way. */
 #define PAD_NAME pad_tlsovl
-#define PAD_TEXT 232
+#define PAD_TEXT 188
 #define PAD_RO 252
 #include "../common/atari/codepad.S"

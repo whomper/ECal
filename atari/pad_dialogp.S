@@ -8,5 +8,5 @@
    guidelines' Speed). When what comes before changes size, size it
    again the same way. */
 #define PAD_NAME pad_dialog
-#define PAD_TEXT 160
+#define PAD_TEXT 140
 #include "../common/atari/codepad.S"
