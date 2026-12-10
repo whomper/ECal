@@ -72,6 +72,10 @@ FALCON=1 make itest          # rest, changes from elsewhere, subscriptions, impo
                              # (pip install radicale)
 ```
 
+Every release is tested on a real Falcon (TOS 4.04, NVDI, an accelerated 68030) before and after it goes
+out, and ECal is in daily use there. The emulated rigs below add the machines nobody here owns: the ST,
+the TT, the FireBee, a 68060, MiNT with XaAES.
+
 `tests/hatari/` runs the real accessory in the [Hatari](https://hatari.tuxfamily.org/) emulator with
 [EmuTOS](https://emutos.sourceforge.io/) 1.4, driven by Xvfb and xdotool. The machine is one of the
 family's test machines from `common/tools/machines.py`, named with `--machine`: `ST` (a 1040 ST,

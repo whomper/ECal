@@ -85,7 +85,8 @@ docs/     the user guide (ECAL.HYP's source); the rest of the tree in DEVELOPING
 
 ## Tests
 
-`make test`: dates, zones, iCalendar, every RFC 5545 repeat example, XML, and the core as ColdFire code under
+ECal is tested on a real Falcon and in daily use there, and on the family's emulated machines: the ST, the TT,
+the FireBee, a 68060 and MiNT. `make test`: dates, zones, iCalendar, every RFC 5545 repeat example, XML, and the core as ColdFire code under
 qemu-m68k; the rest in [docs/DEVELOPING.md](docs/DEVELOPING.md#tests).
 
 ## Licence

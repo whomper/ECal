@@ -84,8 +84,9 @@ The gateway's own README, with its options and how to keep it private:
 
 ## Performance: Gateway, ST and Falcon
 
-Where the work happens decides the speed. Figures are from the emulated Falcon (16 MHz 68030) and from
-counting 68030 instructions; a real iCloud sync also depends on the network and on how many events
+Where the work happens decides the speed. ECal is tested on a real Falcon and in daily use there; the
+figures here are from the emulated Falcon (16 MHz 68030), where they can be measured the same way each
+time, and from counting 68030 instructions; a real iCloud sync also depends on the network and on how many events
 change.
 
 | | ST through the Gateway | Falcon through the Gateway | Direct connection, DSP | Direct connection, no DSP |
