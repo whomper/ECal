@@ -175,7 +175,7 @@ nothing comes from anyone's own calendar.
 | Case | What it exercises | Source |
 |---|---|---|
 | `tests/host/bigcal.py` (typical, about 640 events) | Work, Home, Family and a subscription around today: daily and weekly series, a moved occurrence, the last weekday of each month, 30 yearly birthdays from long ago, alerts from 5 minutes to a day; 40 invitations (an organiser, 2-6 people, ten still to answer, where, long notes folded at 75 octets), a trade fair and an offsite over several days, days away of 4-10 days, school holidays, a flight through the night, a weekly lesson with an end | made here, a fixed seed |
-| `tests/host/bigcal.py --big` (heavy, about 1100 events) | the same, with the year ahead filled: the reminders' queue, the occurrences kept for a wider range | made here |
+| `tests/host/bigcal.py --big` (heavy, about 1220 events) | the same, with the year ahead filled: the reminders' queue, the occurrences kept for a wider range | made here |
 | `tests/hatari/mem_test.py`'s calendars (`--events 5000`, `--icloud`) | the heaviest: thousands of events per calendar as iCloud sends them (a VTIMEZONE in each, people invited, alerts with their own UIDs), gzip answers too big for the accessory's heap | made here |
 | `tests/fuzz/seeds/ics/` | iCalendar as servers write it, damaged and odd: bare LF, long folded lines | made here |
 | RFC 5545's repeat examples (`make test`) | every example the standard gives, occurrence by occurrence | RFC 5545 |
