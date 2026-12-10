@@ -271,6 +271,12 @@ ECal is in maintenance mode while EWeb, EPDF and EPlay go to 1.0 (AERA-Atari, AT
   Falcon-4:256 with NVDI, the program's start, longest stretch 90 -> 100 ms and picture 1035 -> 1085; Falcon-4:16,
   the week again 445 -> 460; ST:mono, the year whole 11.03 -> 11.06 s.
 
+- **2.66: the backlog emptied** (decided 10 Dec 2026, through the AERA Orchestrator): conn_rest, common's sync
+  (busy/flowing, TLS.OVL 1.25), C7, the guidelines 1.5-1.7. One row behind 2.65, cleared by the AERA Orchestrator on
+  gemprof (10 Dec 2026), not the owner's: ST:mono, the small month's day let go 80-85 -> 85-90 ms; ECal's own work
+  the same to 0.03 ms (about 10560 instructions, 17.1 ms, from the release to the next evnt_multi_), timing
+  against the 200 Hz tick and the interrupts.
+
 ## UI backlog (the owner's 54 decisions, 9 Nov 2026; AERA-Atari a261597, standards/ui)
 
 Part of the family rules above (decided 17 Nov 2026): every item is to be done, its words and looks as
