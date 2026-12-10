@@ -4,7 +4,11 @@
 """Calendars the size of a real one, for timing and for the reminder
 queue: Work (250 events), Home (150), Family (60, 30 of them yearly
 birthdays from long ago) and a 120-event calendar standing in for a
-subscription, around today, with series, exceptions and alerts.
+subscription, around today, with series, exceptions and alerts; and,
+as real calendars have them (the guidelines 1.7, decided 10 Dec 2026),
+invitations (an organiser, people invited, some still to answer, where
+and long notes folded as servers send them), days away and conferences
+over several days, and a flight through the night: about 640 events.
 
     bigcal.py OUTDIR [YYYYMMDD] [--big]   writes WORK.ICS HOME.ICS FAMILY.ICS SUBS.ICS
 
@@ -64,12 +68,12 @@ class Cal:
     def __init__(self, name):
         self.name, self.ev, self.n = name, [], 0
 
-    def add(self, summary, start, mins=60, rrule=None, alert=None, allday=False, extra=""):
+    def add(self, summary, start, mins=60, rrule=None, alert=None, allday=False, extra="", days=1):
         self.n += 1
         uid = "%s-%d@bigcal" % (self.name.lower(), self.n)
         if allday:
             when = "DTSTART;VALUE=DATE:%04d%02d%02d\r\nDTEND;VALUE=DATE:%s\r\n" % (
-                start.year, start.month, start.day, (start + dt.timedelta(days=1)).strftime("%Y%m%d"))
+                start.year, start.month, start.day, (start + dt.timedelta(days=days)).strftime("%Y%m%d"))
         else:
             end = start + dt.timedelta(minutes=mins)
             when = "DTSTART;TZID=%s:%s\r\nDTEND;TZID=%s:%s\r\n" % (TZ, stamp(start, start.hour, start.minute),
@@ -82,6 +86,40 @@ class Cal:
     def write(self):
         with open(os.path.join(out, self.name.upper() + ".ICS"), "w", newline="") as f:
             f.write("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:bigcal\r\n" + VTZ + "".join(self.ev) + "END:VCALENDAR\r\n")
+
+
+def fold(line):
+    """a content line folded at 75 octets, as servers send long ones"""
+    b = line.encode("utf-8")
+    parts = []
+    while len(b) > 75:
+        cut = 75 if not parts else 74
+        while cut and (b[cut] & 0xC0) == 0x80:
+            cut -= 1
+        parts.append(b[:cut])
+        b = b[cut:]
+    parts.append(b)
+    return "\r\n ".join(x.decode("utf-8") for x in parts) + "\r\n"
+
+
+# what real calendars have beside the above, from a generator of its own,
+# so the events above stay as they were (corecheck, the speed pairs)
+real = random.Random(1987)
+PEOPLE = ["Jo Lee", "Sam Taylor", "Alex Morgan", "Robin Park", "Dana Cohen", "Chris Novak", "Lee Wong",
+          "Maya Singh", "Tom Berg", "Noa Levi"]
+ME = "mailto:me@example.org"
+
+
+def invited(organiser=None, answer="ACCEPTED", n=3):
+    who = real.sample(PEOPLE, n + 1)
+    org = organiser or who[0]
+    lines = ["ORGANIZER;CN=%s:mailto:%s@example.org" % (org, org.split()[0].lower())]
+    for p in who[1:]:
+        lines.append("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=%s;CN=%s:mailto:%s@example.org"
+                     % (real.choice(["ACCEPTED", "ACCEPTED", "TENTATIVE", "NEEDS-ACTION"]), p,
+                        p.replace(" ", ".").lower()))
+    lines.append("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=%s;RSVP=TRUE;CN=Me:%s" % (answer, ME))
+    return "".join(fold(x) for x in lines)
 
 
 def at(day_off, h, m=0):
@@ -108,6 +146,22 @@ while work.n < 250:
 while big and work.n < 500:
     work.add("Planning %d" % work.n, at(rnd.randint(0, 365), rnd.randint(8, 17), rnd.choice([0, 30])),
              rnd.choice([30, 60]), alert=rnd.choice([None, 10, 15, 30]))
+for i in range(40):     # invitations: ten still to answer
+    off = real.randint(-30, 45)
+    extra = invited(answer="NEEDS-ACTION" if i < 10 else "ACCEPTED", n=real.randint(2, 6))
+    extra += fold("LOCATION:%s" % real.choice(["Room 2", "Room 4, second floor", "Video call",
+                                                "The café on the corner", "Head office, Hall B"]))
+    if i % 3 == 0:
+        extra += fold("DESCRIPTION:Agenda: the numbers from last quarter\\, what the customers asked for\\, "
+                      "and who takes which part of the release. Please read the notes from last time "
+                      "before we meet\\; the link to them is in the team's shared folder.")
+    work.add(real.choice(["Project sync", "Quarterly review", "Customer call", "Hiring panel", "Budget talk",
+                          "Kick-off"]) + " %d" % i, at(off, real.randint(8, 16), real.choice([0, 30])),
+             real.choice([30, 45, 60, 90]), alert=real.choice([None, 10, 15]), extra=extra)
+work.add("Trade fair", today + dt.timedelta(days=real.randint(10, 20)), allday=True, days=3,
+         extra=fold("LOCATION:Exhibition centre, Hall 5"))
+work.add("Team offsite", today + dt.timedelta(days=real.randint(-20, -5)), allday=True, days=2,
+         extra=invited(n=6))
 work.write()
 
 home = Cal("Home")
@@ -119,6 +173,12 @@ while home.n < 150:
 while big and home.n < 350:
     home.add("Appointment %d" % home.n, at(rnd.randint(0, 365), rnd.randint(9, 20)), 60,
              alert=rnd.choice([None, 30, 60, 1440]))
+for k in range(4):      # days away
+    home.add(real.choice(["Holiday in the hills", "Trip to the coast", "Visiting friends", "Ski week"]),
+             today + dt.timedelta(days=real.randint(-80, 120)), allday=True, days=real.randint(4, 10))
+for k in range(2):      # a flight through the night, there and back
+    d = at(real.randint(5, 60), 22, 30)
+    home.add("Flight %d" % k, d, 460, alert=180, extra=fold("LOCATION:Terminal 3"))
 home.write()
 
 fam = Cal("Family")
@@ -135,6 +195,11 @@ while fam.n < 60:
     fam.add("Family %d" % fam.n, at(off, rnd.randint(10, 19)), 120, alert=rnd.choice([None, 60]))
 while big and fam.n < 200:
     fam.add("Visit %d" % fam.n, at(rnd.randint(0, 365), rnd.randint(10, 19)), 120, alert=rnd.choice([None, 60, 120]))
+for k in range(2):      # school holidays
+    fam.add("School holidays", today + dt.timedelta(days=real.randint(-40, 90)), allday=True,
+            days=real.randint(7, 14))
+fam.add("Swimming lesson", at(-90, 16, 30), 45, "FREQ=WEEKLY;BYDAY=WE;COUNT=30", alert=30,
+        extra=invited(organiser="Swim school", n=1))
 fam.write()
 
 subs = Cal("Subs")

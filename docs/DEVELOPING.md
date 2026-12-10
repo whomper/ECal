@@ -165,3 +165,20 @@ tested against a stand-in from this repository that plays the other side: `ECONT
 (`tests/hatari/fakecontact.c`, `make fakecontact`) answers PEOPLE as EContact, `ST-GUIDE.ACC`
 (`fakeguide.c`) takes the Help key's VA_START. ECal with the real EContact, EMail and EHypView is the
 AERA Orchestrator's family checks. ECAL.PRG with ECAL.ACC (`twin_test.py`) is ECal alone.
+
+### The test corpus
+
+What the rigs and the speed pairs run on, besides the unit tests' small inputs (the guidelines 1.7).
+Every case is made here to match real calendars, with made-up names and example.org addresses;
+nothing comes from anyone's own calendar.
+
+| Case | What it exercises | Source |
+|---|---|---|
+| `tests/host/bigcal.py` (typical, about 640 events) | Work, Home, Family and a subscription around today: daily and weekly series, a moved occurrence, the last weekday of each month, 30 yearly birthdays from long ago, alerts from 5 minutes to a day; 40 invitations (an organiser, 2-6 people, ten still to answer, where, long notes folded at 75 octets), a trade fair and an offsite over several days, days away of 4-10 days, school holidays, a flight through the night, a weekly lesson with an end | made here, a fixed seed |
+| `tests/host/bigcal.py --big` (heavy, about 1100 events) | the same, with the year ahead filled: the reminders' queue, the occurrences kept for a wider range | made here |
+| `tests/hatari/mem_test.py`'s calendars (`--events 5000`, `--icloud`) | the heaviest: thousands of events per calendar as iCloud sends them (a VTIMEZONE in each, people invited, alerts with their own UIDs), gzip answers too big for the accessory's heap | made here |
+| `tests/fuzz/seeds/ics/` | iCalendar as servers write it, damaged and odd: bare LF, long folded lines | made here |
+| RFC 5545's repeat examples (`make test`) | every example the standard gives, occurrence by occurrence | RFC 5545 |
+| `tests/hatari/showcase.py`'s week | a busy week in four calendars, invitations, an all-day fair: the showcase pictures | made here |
+
+The speed rig (`tests/hatari/speed_test.py`) times its rows on the typical case, `--big` on the heavy one.

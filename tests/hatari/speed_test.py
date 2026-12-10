@@ -14,7 +14,7 @@ more between event calls to the emulator's console, "AESGAP <ms> ms
 the first event call. Each action here is done alone, the screen let
 settle, and the stretches that came meanwhile are its own.
 
-With the calendars of tests/host/bigcal.py (580 events) and a day of
+With the calendars of tests/host/bigcal.py (the typical case, about 640 events) and a day of
 24 events today, ECAL.PRG starts and goes through the views, scrolls,
 opens and closes a dialog, an alert and the event editor, types in a
 field; with --acc, ECAL.ACC boots and is opened from the Desk menu
