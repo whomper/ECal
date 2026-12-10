@@ -1128,25 +1128,43 @@ static void press_effect(DLG *d, short i)
 	graf_mouse(M_ON, 0);
 }
 
-/* a button clicked: pressed while held over it, its work on the release
-   over it, nothing elsewhere (C7, 5.8; was the press, a 90 ms flash).
-   1 when it was let go over it */
+/* a tick's box, inside its frame: what a press shows inverted */
+static void tick_rect(const FIELD *f, GRECT *r)
+{
+	short rows;
+	db_tick_bits(ch);
+	rows = db_tick_on.bi_hl;
+	r->x = FX(f) + 2;
+	r->y = FY(f) + (ch - rows) / 2 + (rows == 16 ? 2 : 1);
+	r->w = 12;
+	r->h = rows - (rows == 16 ? 4 : 2);
+}
+
+/* a button, a tick or a pop-up clicked: pressed while held over it, its
+   work on the release over it, nothing elsewhere (C7, 5.8; buttons were
+   the press, a 90 ms flash; ticks and pop-ups the press until 2.66,
+   decided 10 Dec 2026). A tick's box shows the press, its whole row takes
+   the release. 1 when it was let go over it */
 static int press_hold(DLG *d, short i)
 {
-	GRECT r;
+	GRECT r, dr;
 	short mx, my, mb, ks, in = 1, now;
+	int tick = d->f[i].type == FT_CHECK, flat = tick || !bg;
 	field_rect(&d->f[i], &r);
+	dr = r;
+	if (tick)
+		tick_rect(&d->f[i], &dr);
 	if (!clip_box(&box))
 		return 0;
 	for (;;) {
 		graf_mouse(M_OFF, 0);
 		if (d->f[i].type == FT_BUTTON)
-			aes_button(&d->f[i], &r, in);
-		else if (bg)
-			raised(&r, in);
+			aes_button(&d->f[i], &dr, in);
+		else if (!flat)
+			raised(&dr, in);
 		else if (in) {
 			set_wrmode(3);
-			fill(&r, 1);
+			fill(&dr, 1);
 			set_wrmode(1);
 		}
 		graf_mouse(M_ON, 0);
@@ -1155,10 +1173,10 @@ static int press_hold(DLG *d, short i)
 			graf_mkstate(&mx, &my, &mb, &ks);
 			now = rect_hit(&r, mx, my);
 		} while ((mb & 1) && now == in);
-		if (d->f[i].type != FT_BUTTON && !bg && in) {
+		if (d->f[i].type != FT_BUTTON && flat && in) {
 			graf_mouse(M_OFF, 0);	/* (the inverse taken back) */
 			set_wrmode(3);
-			fill(&r, 1);
+			fill(&dr, 1);
 			set_wrmode(1);
 			graf_mouse(M_ON, 0);
 		}
@@ -1169,9 +1187,9 @@ static int press_hold(DLG *d, short i)
 	if (in) {
 		graf_mouse(M_OFF, 0);
 		if (d->f[i].type == FT_BUTTON)
-			aes_button(&d->f[i], &r, 0);
-		else if (bg)
-			raised(&r, 0);
+			aes_button(&d->f[i], &dr, 0);
+		else if (!flat)
+			raised(&dr, 0);
 		graf_mouse(M_ON, 0);
 	}
 	return in;
@@ -1790,6 +1808,8 @@ short dlg_run(DLG *d)
 						d->changed(d, hit);
 					break;
 				case FT_CHECK:
+					if (!press_hold(d, hit))
+						break;		/* let go elsewhere: nothing */
 					f->val = !f->val;
 					dlg_redraw_field(d, hit);
 					if (d->changed)
@@ -1800,7 +1820,8 @@ short dlg_run(DLG *d)
 						d->changed(d, hit);
 					break;
 				case FT_POPUP:
-					open_popup(d, hit);
+					if (press_hold(d, hit))
+						open_popup(d, hit);
 					break;
 				case FT_COLOR: {
 					short k = (e.mx - FX(f)) / (3 * cw);

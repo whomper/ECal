@@ -303,6 +303,7 @@ shared code first; the AERA Orchestrator says when it is in `common/`.
 15. Tooltips on the toolbar, 0.7 s (D18). Done: common's tooltip.c for the toolbar, the events and the dialogs
     (0.7 s: the owner, 10 Nov).
 
-Still open, not to start: press and release for ticks and pop-ups (C7). Find's words (D4): Edit > Find
+Done in 2.66: ticks and pop-ups act on the release over them, as buttons do (C7, decided 10 Dec 2026;
+field.c's press_hold, `tests/hatari/press_test.py`). Find's words (D4): Edit > Find
 event... (decided 19 Nov 2026; the lift above). Nothing to do: the
 out-of-range alerts (ECal is the model, D30), `Show|Later` (D51), the palette (D42), the toolbar's look (D33).
