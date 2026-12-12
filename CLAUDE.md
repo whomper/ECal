@@ -189,6 +189,12 @@ The owner's rule for the whole AERA session family:
 - No progress or in-between messages. Write to him only when he has to decide something: a short
   context, then the decision.
 - Findings and analysis: the information, your assessment, and what he should do. Nothing more.
+- **Write to him only at a milestone, a conclusion or a decision** (decided 12 Dec 2026; AERA-Atari 494325fa,
+  the guidelines' "Messages to the owner"): a release out, a phase done or a body of work finished; an analysis
+  concluded (what was found, the assessment, what he should do); or a decision that is his. No intermediate steps
+  or progress logs ("started", "running", "committed to main, waits for the release", "patch sent to the hub",
+  "nothing needed from you"). Work between milestones goes to the AERA Orchestrator, complete, as before. This holds for the
+  reply at the end of every turn: a turn that reached none of these ends without a message to him.
 
 Messages to the AERA Orchestrator's session stay complete, with the evidence.
 
