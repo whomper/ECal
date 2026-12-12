@@ -13,7 +13,9 @@ choose it.
 | FireBee           | `ECAL.ACC` (the FireBee package's) | by itself (Direct connection, with its package's `TLS.OVL`) or through the Gateway |
 
 One program for the ST, STE, TT and Falcon: an ST never loads
-`TLS.OVL`, so it can leave it out. Before 2.25 an ST had `ECALST.ACC`:
+`TLS.OVL`, so it can leave it out. A Falcon or TT with a 68060 (CT60,
+CT63) loads `TLS060.OVL` instead, the same made for the 68060, when it is
+beside `TLS.OVL` (both are in the package). Before 2.25 an ST had `ECALST.ACC`:
 delete it. The FireBee has a package of its own, `ECAL-x.y-FIREBEE.ZIP`,
 with the same names, its `ECAL.PRG`, `ECAL.ACC` and `TLS.OVL` made
 for its ColdFire. Each package says
@@ -34,6 +36,7 @@ F:\...\ECAL.APP\          ECal's folder, wherever you keep it (this one is an ex
     ALARMS.IDX            the coming reminders, for a quick start
     ECAL.FNT              which GDOS fonts are fixed-width (made by Font...)
     TLS.OVL               Direct connection: the TLS, loaded when first needed (copy it here)
+    TLS060.OVL            the same for a 68060 (CT60, CT63), loaded there in its place
     CACERT.PEM            Direct connection: root certificates (copy them here)
     ROOTS.DAT             Direct connection: the same, decoded ahead of time
     SEED.DAT              Direct connection: the random seed, kept between sessions
@@ -45,7 +48,7 @@ F:\...\ECAL.APP\          ECal's folder, wherever you keep it (this one is an ex
 - **`ECAL.PRG`** is the same program, to start from the desktop or a
   shell; it ends when its window closes. It has a menu bar (**File**,
   **Edit**, **View**, **Event**, **Options**, **Help**) with the commands of the
-  accessory's ≡ menu; **Event** has New event, Open, Duplicate and Delete. It uses the folder it was started from as ECal's
+  accessory's ≡ menu; **Event** has New event, New all-day event, Open, Duplicate and Delete. It uses the folder it was started from as ECal's
   folder and writes that into `FOLDER=`, so starting it once from your
   folder is all it takes for the accessory to find it too.
 - **Both installed:** they share the settings and the calendars, and
@@ -108,8 +111,8 @@ and halts with "OUT OF INTERNAL MEMORY" when it runs out; FOLDRxxx makes
 the pool bigger.
 
 **Updating.** Copy the new release's files over the old ones (the
-accessory, `ECAL.PRG`, the guide, and for a Direct connection `TLS.OVL`
-and the certificates) and reboot. The settings, passwords and calendars
+accessory, `ECAL.PRG`, the guide, and for a Direct connection `TLS.OVL`,
+`TLS060.OVL` and the certificates) and reboot. The settings, passwords and calendars
 stay as they are.
 
 ## Settings
@@ -123,18 +126,24 @@ in the list, the page. **OK** keeps the changes in all of them,
 **Cancel** none. A number out of its limits is refused with an alert
 that says what to type.
 
+In this dialog and every other, a tick, a pop-up and a button act when
+you let go of the mouse over them, as GEM's buttons do: one shows
+pressed while you hold it, and moving off it before you let go leaves
+everything as it was.
+
+Where the AES draws dialogs in 3D (TOS 4, MagiC, N.AES, XaAES, EmuTOS
+in colour), ECal's dialogs and alerts take that look with 16 colours or
+more: a grey ground, the AES's own raised buttons, white fields; on
+TOS 1 to 3 they are flat and white. Under MiNT (XaAES, N.AES, MyAES)
+and MagiC each dialog opens in a window of its own, which you can move
+by its title bar and close with its closer or Undo, and the alerts are
+the AES's.
+
 ![Settings](settings.png)
 
 - **General**: the first day of the week (Sunday, Monday or Saturday),
   the first hour the day and week views show, the 24-hour clock, Hebrew
   dates next to the civil ones.
-  Where the AES draws dialogs in 3D (TOS 4, MagiC, N.AES, XaAES, EmuTOS
-  in colour), ECal's dialogs and alerts take that look with 16 colours or
-  more: a grey ground, the AES's own raised buttons, white fields; on
-  TOS 1 to 3 they are flat and white. Under MiNT (XaAES, N.AES, MyAES)
-  and MagiC each dialog opens in a window of its own, which you can move
-  by its title bar and close with its closer or Undo, and the alerts are
-  the AES's.
 - **Events**: how long a new event lasts and the alert it starts with;
   **Show alerts** turns all reminders on or off.
 - **Time zones**: see [Time zones](#time-zones).
@@ -227,13 +236,15 @@ Options > **Add account or calendar...** (in the accessory, the ≡ menu):
   but every Google calendar has a "Secret address in iCal format" in its
   settings). Subscriptions are read-only and refresh on their own schedule.
 - **On My Atari**: a calendar kept only on this computer. Right-click it
-  to import an `.ics` file into it.
+  to import an `.ics` file into it; right-click its account (On My Atari)
+  for **New calendar...**.
 
 The calendars appear on the left, under their accounts. Click a calendar's
 tick box to show or hide it; clicking its name only chooses it (a black
 bar). Double-click the name for its name, colour (twelve to choose from) and
-whether its alerts show; right-click for more (show only this one, refresh, import,
-unsubscribe). Right-click an account to refresh it, change its settings or
+whether its alerts show; right-click for more: **Show only this calendar**,
+**Show all calendars**, **Get info...**, **Refresh**, **Import .ics file...**, and
+**Unsubscribe...** for a subscription or **Delete calendar...** for one on the Atari. Right-click an account to refresh it, change its settings or
 delete it from the Atari (nothing is deleted on the server).
 
 ## App passwords (iCloud, Fastmail, Yahoo)
@@ -328,8 +339,8 @@ where it will go while you drag. A repeating event asks whether to move
 only this occurrence or this and all future ones, as the editor does.
 
 Double-click an empty day or hour for a new event there. Right-click an event to open,
-duplicate or delete it; right-click a day for a new event or to change
-the view. **Insert** opens the same menu from the keyboard: for the selected event,
+copy, duplicate or delete it; right-click a day for **New event...**, **New all-day
+event**, **Show this day**, **Show this week** or **Today**. **Insert** opens the same menu from the keyboard: for the selected event,
 else for the selected day.
 
 **Hebrew dates** (Settings > General > Show Hebrew dates) show next to each day: the day of the
@@ -526,7 +537,7 @@ window closed**) and their reminders come too, or open ECal.
 
 Settings > Time zones:
 
-- **Atari clock in**: the zone the Atari's clock is set to. ECal needs
+- **The Atari's clock is in**: the zone the Atari's clock is set to. ECal needs
   it to know what time it is everywhere else. The button opens the list
   of zones.
 - **Time zone support**: each event shows and edits its own zone, and
@@ -542,13 +553,14 @@ instance).
 
 | Key                 | Does                                    |
 |---------------------|-----------------------------------------|
-| T, Clr/Home         | today                                   |
+| T, ^T, Clr/Home     | today                                   |
 | D W M Y             | day, week, month, year view             |
 | ← →                 | the day before/after (Shift: the period) |
 | ↑ ↓                 | a week up/down (month); scroll the hours (day, week) |
 | Tab, Shift+Tab      | the next/previous event                 |
 | Return              | open the selected event (none: a new one) |
-| Delete              | delete the selected event               |
+| Delete, Backspace   | delete the selected event               |
+| Insert              | the right-click menu, for the selected event or day |
 | Esc                 | nothing selected; while busy: stop      |
 | Esc                 | in a text field: empty it               |
 | Undo                | in a dialog or alert: Cancel            |
@@ -563,6 +575,9 @@ instance).
 | ^U, ^Q              | close the window (`ECAL.PRG`: quit)     |
 | F10                 | Hebrew keyboard                         |
 | Help                | this guide (see below)                  |
+
+Help > **Keys...** (or **Keys...** in the ≡ menu) shows these keys in a
+window of their own.
 
 In any dialog box or alert, Undo is Cancel: the dialog closes, what you
 typed is thrown away and nothing is saved, deleted or sent (in an alert
@@ -597,7 +612,7 @@ how ECal is connected. The number goes up with every release.
 
 **Updating**: copy the new release's files over the old ones (the
 accessory, `ECAL.PRG`, `ECAL.HYP` and `ECAL.REF`, and for a Direct
-connection `TLS.OVL` and the certificates) and reboot. The settings, passwords and calendars stay as
+connection `TLS.OVL`, `TLS060.OVL` and the certificates) and reboot. The settings, passwords and calendars stay as
 they are.
 
 ## ECAL.INF
@@ -651,8 +666,8 @@ for icon editors. For EmuTOS, `tools/icon/add_to_emuicon.py` adds it to
   from the release into ECal's folder. "Needs a 68020 or better": an ST
   connects through the Gateway.
 - **"Can't reach the Gateway"**: is the Gateway on, and is `ecalgate` running?
-  Open `http://PI-ADDRESS:8180/` in any browser: it should answer. Use the
-  Gateway's IP address, not its name.
+  Open `http://GATEWAY_IP:8180/` in any browser: it should answer. Use the
+  AERA Gateway's IP address, not its name.
 - **"refused the user name or password"**: iCloud, Fastmail and Yahoo
   want an app password, not your normal one: see
   [App passwords](#app-passwords-icloud-fastmail-yahoo).
