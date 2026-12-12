@@ -195,6 +195,9 @@ The owner's rule for the whole AERA session family:
   or progress logs ("started", "running", "committed to main, waits for the release", "patch sent to the hub",
   "nothing needed from you"). Work between milestones goes to the AERA Orchestrator, complete, as before. This holds for the
   reply at the end of every turn: a turn that reached none of these ends without a message to him.
+  A turn woken by a background task, a rig's end, a monitor or another session's message that reaches none of
+  these ends with no text at all (AERA-Atari a29aa2d6): no "still running", "waiting for X" or "nothing needs
+  your decision" line, never the same status line twice, no summary of what was just checked.
 
 Messages to the AERA Orchestrator's session stay complete, with the evidence.
 
