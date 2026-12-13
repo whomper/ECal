@@ -1790,13 +1790,34 @@ static void press_released(void)
 static GRECT held;		/* the button held, inverted when shown */
 static short held_on = -1;	/* 1 while it is shown pressed, -1 no button held */
 
+/* fn(r) drawn in each visible piece of ECal's window within area, each
+   clipped to it: drawing outside a WM_REDRAW, during a press or a drag,
+   under a multitasking AES (MiNT with XaAES or MyAES) another program's
+   window can lie over ours (the hub, 13 Dec 2026: EUpdate painted its list
+   over a window on top of it). The caller holds the screen (BEG_UPDATE,
+   or press_update_begin), so the list can't change meanwhile */
+void win_each_rect(const GRECT *area, void (*fn)(GRECT *), GRECT *r)
+{
+	GRECT box, a;
+	if (win_h <= 0)
+		return;
+	wind_get(win_h, WF_FIRSTXYWH, &box.x, &box.y, &box.w, &box.h);
+	while (box.w && box.h) {
+		a = box;
+		if (rect_and(&a, area)) {
+			clip_on(&a);
+			fn(r);
+		}
+		wind_get(win_h, WF_NEXTXYWH, &box.x, &box.y, &box.w, &box.h);
+	}
+	clip_off();
+}
+
 static void held_flip(void)
 {
 	int took = press_update_begin();	/* (not BEG_UPDATE: held back on TOS while the button is down) */
 	graf_mouse(M_OFF, 0);
-	clip_on(&held);
-	xor_fill(&held);
-	clip_off();
+	win_each_rect(&held, xor_fill, &held);
 	graf_mouse(M_ON, 0);
 	press_update_end(took);
 	held_on = !held_on;

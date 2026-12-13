@@ -183,6 +183,16 @@ $(OBJDIR)/holdfront.elf: $(HOLDFRONT_OBJS) common/atari/link.ld
 $(OBJDIR)/holdfront.o: tests/hatari/holdfront.c common/atari/gem.h | $(OBJDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
+# another program's window over ECal's under XaAES (tests/hatari/overlap_test.py)
+coverwin: $(OBJDIR)/COVERWIN.PRG
+$(OBJDIR)/COVERWIN.PRG: $(OBJDIR)/coverwin.elf common/tools/elf2tos.py
+	python3 common/tools/elf2tos.py $< $@
+COVERWIN_OBJS := $(addprefix $(OBJDIR)/,crt0.o gem.o coverwin.o tos.o libc.o nf.o)
+$(OBJDIR)/coverwin.elf: $(COVERWIN_OBJS) common/atari/link.ld
+	$(CC) $(LDFLAGS) -o $@ $(COVERWIN_OBJS) -lgcc
+$(OBJDIR)/coverwin.o: tests/hatari/coverwin.c common/atari/gem.h | $(OBJDIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
 PRGOBJS := $(patsubst $(OBJDIR)/pad_dialog.o,$(OBJDIR)/pad_dialogp.o,$(filter-out $(OBJDIR)/dialog.o $(OBJDIR)/pad_texta.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepick.o $(OBJDIR)/gem_emu.o,$(OBJS))) $(OBJDIR)/dialog_cpu.o $(OBJDIR)/datepick.o $(OBJDIR)/pad_datepickp.o $(OBJDIR)/gem_emu.o
 SHIPDIR := build
 ifneq ($(AESPROF),)
@@ -425,7 +435,7 @@ clean:
 shots: all $(OBJDIR)/cal-cli
 	AERA_WITH_NVDI=1 python3 tests/hatari/showcase.py $(OBJDIR)/shots --update
 
-.PHONY: icons fakeguide fakecontact holdfront all help dist test itest fuzz clean profile rrjump-m68k oddaccess shots FORCE
+.PHONY: icons fakeguide fakecontact holdfront coverwin all help dist test itest fuzz clean profile rrjump-m68k oddaccess shots FORCE
 
 # ---- the core as ColdFire code (the FireBee edition, guidelines 7.4) ----
 # tests/rrjump.c (the parser, a series' occurrences, the time zones) and

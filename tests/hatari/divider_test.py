@@ -113,6 +113,7 @@ def main():
         r.click(25, 73)               # the calendars hidden: room for the details
         r.wait(3)
         r.click(200, 245)             # the event at 11:00 (floating) selected: its details shown
+        r.move(30, 440)               # (off the event: its tip's box is no divider)
         r.wait(3)
         s = r.shot("1-details")
         x0 = divider_x(s)

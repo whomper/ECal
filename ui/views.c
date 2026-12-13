@@ -2272,7 +2272,6 @@ static int drag_event(int it, short mx, short my)
 	wind_update(BEG_UPDATE);
 	wind_update(3);			/* the mouse is ours until the button comes up */
 	graf_mouse(4, 0);		/* the flat hand */
-	clip_on(&r_view);
 	for (;;) {
 		long d = day_at(x, y, 0);
 		char line[80], tm[16];
@@ -2324,8 +2323,8 @@ static int drag_event(int it, short mx, short my)
 		if (!shown || memcmp(&ghost, &last, sizeof(ghost))) {
 			graf_mouse(M_OFF, 0);
 			if (shown)
-				xor_frame(&last);
-			xor_frame(&ghost);
+				win_each_rect(&r_view, xor_frame, &last);
+			win_each_rect(&r_view, xor_frame, &ghost);
 			graf_mouse(M_ON, 0);
 			last = ghost;
 			shown = 1;
@@ -2343,9 +2342,8 @@ static int drag_event(int it, short mx, short my)
 			break;
 	}
 	graf_mouse(M_OFF, 0);
-	xor_frame(&last);
+	win_each_rect(&r_view, xor_frame, &last);
 	graf_mouse(M_ON, 0);
-	clip_off();
 	graf_mouse(ARROW, 0);
 	wind_update(2);
 	wind_update(END_UPDATE);
@@ -2556,13 +2554,12 @@ int views_drag_divider(short mx, short my)
 	wind_update(BEG_UPDATE);
 	wind_update(3);			/* the mouse is ours until the button comes up */
 	graf_mouse(FLAT_HAND, 0);
-	clip_on(&r_view);
 	ln.x = detail.x;
 	ln.y = r_view.y;
 	ln.w = 1;
 	ln.h = r_view.h;
 	graf_mouse(M_OFF, 0);
-	xor_fill(&ln);
+	win_each_rect(&r_view, xor_fill, &ln);
 	graf_mouse(M_ON, 0);
 	for (;;) {
 		evnt_timer_(10);
@@ -2576,16 +2573,15 @@ int views_drag_divider(short mx, short my)
 			nx = hi;
 		if (nx != ln.x) {
 			graf_mouse(M_OFF, 0);
-			xor_fill(&ln);
+			win_each_rect(&r_view, xor_fill, &ln);
 			ln.x = nx;
-			xor_fill(&ln);
+			win_each_rect(&r_view, xor_fill, &ln);
 			graf_mouse(M_ON, 0);
 		}
 	}
 	graf_mouse(M_OFF, 0);
-	xor_fill(&ln);
+	win_each_rect(&r_view, xor_fill, &ln);
 	graf_mouse(M_ON, 0);
-	clip_off();
 	wind_update(2);
 	wind_update(END_UPDATE);
 	if (ln.x != detail.x) {

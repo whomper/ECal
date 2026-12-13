@@ -94,6 +94,7 @@ extern GRECT work;		/* its work area */
 void win_open(void);
 void win_close(void);
 void win_redraw(GRECT *area);	/* NULL: everything */
+void win_each_rect(const GRECT *area, void (*fn)(GRECT *), GRECT *r);	/* fn(r) in each visible piece within area */
 int win_show_buffer(const GRECT *area);
 /* area again from the off-screen buffer: 0 where it can't */
 void win_buffer_init(void);
