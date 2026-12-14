@@ -245,7 +245,8 @@ int date_pick(short x, short y, short alt_y, long *day, long now, int weekstart,
 	wind_update(BEG_UPDATE);
 	wind_update(3);		/* BEG_MCTRL */
 	under = dlg_under(pb.x, pb.y, pb.w + 3, h);
-	form_dial(FMD_START, pb.x, pb.y, pb.w + 3, h);
+	if (!under)		/* START only with its FINISH: MyAES keeps the area its caller's until then */
+		form_dial(FMD_START, pb.x, pb.y, pb.w + 3, h);
 	graf_mouse(M_OFF, 0);
 	draw_box();
 	graf_mouse(M_ON, 0);

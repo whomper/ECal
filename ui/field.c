@@ -1464,13 +1464,17 @@ static int open_box(GRECT *b, const char *name, void (*draw)(short x, short y, s
 	}
 	wind_update(BEG_UPDATE);
 	wind_update(3);		/* BEG_MCTRL: the dialog owns the mouse */
-	form_dial(FMD_START, b->x, b->y, b->w + 2, b->h + 2);
 	if (boxes++ == 0) {
 		GRECT u = *b;
 		u.w += 2;
 		u.h += 2;
 		under = win_save_under(&u);
 	}
+	/* START only with its FINISH (close_box's, where the screen isn't put
+	   back): MyAES keeps the area its caller's until then (the hub, 14 Dec
+	   2026; common 2bfdd980) */
+	if (!(boxes == 1 && under))
+		form_dial(FMD_START, b->x, b->y, b->w + 2, b->h + 2);
 	draw(b->x, b->y, b->w, b->h);
 	return 0;
 }
