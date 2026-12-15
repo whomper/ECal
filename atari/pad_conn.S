@@ -6,5 +6,5 @@
    guidelines' Speed). When conn's bss changes size again, size it again. */
 #define PAD_NAME pad_conn
 #define PAD_TEXT 0
-#define PAD_BSS 248
+#define PAD_BSS 204
 #include "../common/atari/codepad.S"

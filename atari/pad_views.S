@@ -9,6 +9,6 @@
    Speed; checked symbol by symbol against 2.60's ELF). When views.c
    changes size again, size it again the same way. */
 #define PAD_NAME pad_views
-#define PAD_TEXT 46
+#define PAD_TEXT 246
 #define PAD_BSS 252
 #include "../common/atari/codepad.S"

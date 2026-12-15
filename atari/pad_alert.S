@@ -6,6 +6,6 @@
    by symbol against 2.59's ELF with common/tools/profpad.py). When
    alert changes size again, size it again the same way. */
 #define PAD_NAME pad_alert
-#define PAD_TEXT 42
+#define PAD_TEXT 194
 #define PAD_DATA 238
 #include "../common/atari/codepad.S"

@@ -9,5 +9,5 @@
    caches see them (the guidelines' Speed). When dialog changes size
    again, size it again the same way. */
 #define PAD_NAME pad_dialog
-#define PAD_TEXT 62
+#define PAD_TEXT 10
 #include "../common/atari/codepad.S"

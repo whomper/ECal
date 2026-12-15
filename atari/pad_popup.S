@@ -6,5 +6,5 @@
    by symbol against 2.59's ELF with common/tools/profpad.py). When
    popup changes size again, size it again the same way. */
 #define PAD_NAME pad_popup
-#define PAD_TEXT 230
+#define PAD_TEXT 210
 #include "../common/atari/codepad.S"

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "tos.h"
 #include "../src/plat.h"
+#include "tosflush.h"
 
 void (*pf_idle)(void);
 
@@ -110,7 +111,17 @@ int pf_mkdir(const char *path)
 }
 
 int pf_remove(const char *path) { return (int)Fdelete(path); }
-int pf_rename(const char *from, const char *to) { return (int)Frename(from, to); }
+/* EmuTOS keeps the directory a rename changed in its buffers until the
+   drive's next write: a machine switched off right after a save lost it
+   (common's tosflush.c, 15 Dec 2026). Every rename of ECal's, futil.c's
+   and calstore.c's, comes here, so pf_flush stays unset */
+int pf_rename(const char *from, const char *to)
+{
+	int r = (int)Frename(from, to);
+	if (r == 0)
+		tos_flush(to);
+	return r;
+}
 
 int pf_list(const char *dir, int (*cb)(const char *, long, unsigned long, void *), void *ud)
 {
