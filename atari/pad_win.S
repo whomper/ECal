@@ -6,5 +6,5 @@
    68030's caches see them (the guidelines' Speed). When win.c changes
    size again, size it again the same way. */
 #define PAD_NAME pad_win
-#define PAD_TEXT 84
+#define PAD_TEXT 32
 #include "../common/atari/codepad.S"

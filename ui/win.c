@@ -1801,6 +1801,16 @@ void win_each_rect(const GRECT *area, void (*fn)(GRECT *), GRECT *r)
 	GRECT box, a;
 	if (win_h <= 0)
 		return;
+	if (aes_count() == 1) {
+		/* TOS: a press reaches only the top window, which nothing lies
+		   over, and no other program draws while it is held: the list's two
+		   AES calls a flip cost ST:mono's held button 5-10 ms (2.68's
+		   speed pair) */
+		clip_on((GRECT *)area);
+		fn(r);
+		clip_off();
+		return;
+	}
 	wind_get(win_h, WF_FIRSTXYWH, &box.x, &box.y, &box.w, &box.h);
 	while (box.w && box.h) {
 		a = box;
