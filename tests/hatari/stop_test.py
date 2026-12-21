@@ -14,7 +14,11 @@ Hatari has no network card: FAKESTNG.PRG carries the Atari's TCP
 connections over the emulated serial port to serial_bridge.py
 (common/tools/machines.py's network()), as in net_test.py.
 
-    tests/hatari/stop_test.py WORKDIR [--machine ST-2:mono|ST-2:med|...]
+    tests/hatari/stop_test.py WORKDIR [--machine ST-2:mono|ST-2:med|...] [--flowing]
+
+--flowing: the same Esc during a steady download (common d6df3b9f, 21 Dec 2026): the "gateway" answers
+at once and sends a huge body without a pause, so no read ever comes back empty, and conn_stop used to
+be looked at only then. Esc must end it within a few seconds, with ECal's "stopped" line in its log.
 """
 import argparse
 import os
@@ -63,9 +67,50 @@ def silent_server(stop):
     s.close()
 
 
+def flowing_server(stop):
+    """answers the first request at once with a body that never ends in practice (a megabyte a
+    second more than the serial line takes), sent without a pause"""
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", GW))
+    s.listen(4)
+    s.settimeout(0.5)
+    conns = []
+
+    def serve(c):
+        try:
+            c.settimeout(5)
+            got = b""
+            while b"\r\n\r\n" not in got:
+                d = c.recv(4096)
+                if not d:
+                    return
+                got += d
+            c.sendall(b"HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\n"
+                      b"Content-Length: 900000000\r\n\r\n")
+            chunk = b"<x>" + b"a" * 1000 + b"</x>\n"
+            c.settimeout(None)
+            while not stop.is_set():
+                c.sendall(chunk)
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+    while not stop.is_set():
+        try:
+            c, _ = s.accept()
+            conns.append(c)
+            threading.Thread(target=serve, args=(c,), daemon=True).start()
+        except socket.timeout:
+            pass
+    s.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("work")
+    ap.add_argument("--flowing", action="store_true", help="Esc during a steady download")
     rig.add_machine(ap, "ST-2")
     a = ap.parse_args()
     work = os.path.abspath(a.work)
@@ -81,7 +126,7 @@ def main():
             fails.append(what)
 
     stop = threading.Event()
-    threading.Thread(target=silent_server, args=(stop,), daemon=True).start()
+    threading.Thread(target=flowing_server if a.flowing else silent_server, args=(stop,), daemon=True).start()
     shutil.copy(machines.ci_path(os.path.join(ROOT, "binary"), "ecal.acc"), os.path.join(hd, "ecal.acc"))
     with open(os.path.join(hd, "ecal", "ecal.inf"), "w", newline="") as f:
         f.write("home_tz=Asia/Jerusalem\r\nview_tz=Asia/Jerusalem\r\ngate=127.0.0.1\r\ngateport=%d\r\n"
@@ -107,8 +152,9 @@ def main():
             if "stopped" in text:
                 stopped = time.time() - pressed
         stopped_shot = r.shot("s2-stopped")
-        check("Esc ended the wait (%s)" % ("%.0f s" % stopped if stopped is not None else "not at all"),
-              stopped is not None and stopped < 15)
+        check("Esc ended the %s (%s)" % ("download" if a.flowing else "wait",
+                                         "%.0f s" % stopped if stopped is not None else "not at all"),
+              stopped is not None and stopped < (6 if a.flowing else 15))
         r.key(K["RETURN"])              # the alert that says so, if any
         time.sleep(3)
         new_event = r.shot("s3-new-event")
@@ -118,6 +164,10 @@ def main():
     log = machines.ci_path(hd, "ecal/ecal.log")
     text = open(log, encoding="latin-1").read() if os.path.exists(log) else ""
     check("no timeout", "timed out" not in text)
+    if a.flowing:
+        print("screenshots in", os.path.join(work, "shots"))
+        print("stop test (flowing):", "all passed" if not fails else "%d failed" % len(fails))
+        return 1 if fails else 0
     check("Ctrl+N typed meanwhile opened New Event (its alert: no calendar to add to)",
           changed(waiting, new_event) > 0.05 and changed(stopped_shot, new_event) > 0.05)
     print("screenshots in", os.path.join(work, "shots"))
