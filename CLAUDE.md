@@ -286,6 +286,11 @@ ECal is in maintenance mode while EWeb, EPDF and EPlay go to 1.0 (AERA-Atari, AT
   the same to 0.03 ms (about 10560 instructions, 17.1 ms, from the release to the next evnt_multi_), timing
   against the 200 Hz tick and the interrupts.
 
+- **2.69: the shared sync** (decided 22 Dec 2026, through the AERA Orchestrator): common d6df3b9f (Esc during a steady
+  download, crash.c's code-against-file check), with the pads put back at 2.68's places (pad_util, pad_conn). Two rows
+  behind 2.68 on ST:mono, month view again 3590 -> 3605 ms and back to today 3495 -> 3510 (0.4%, medians of three
+  interleaved runs; ECal's own code unchanged, the first turn's gemprof equal): accepted (the owner, 24 Dec 2026).
+
 ## UI backlog (the owner's 54 decisions, 9 Nov 2026; AERA-Atari a261597, standards/ui)
 
 Part of the family rules above (decided 17 Nov 2026): every item is to be done, its words and looks as
