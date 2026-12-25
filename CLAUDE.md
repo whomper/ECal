@@ -119,7 +119,7 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
     calendars, logs, screenshots, share links or file IDs, his messages and words, his machine's settings; no commit,
     test or note quotes him: write "decided <date>: <what>". A fault he reports becomes a case made from scratch.
 - **README:** keep the section order from the template (Highlights, Getting started, How it reaches the
-  servers, Building, Source, Tests, Licence, family footer). Use British English.
+  servers, Building, Source, Tests, License, family footer). Use US English (guidelines 1.8, decided 25 Dec 2026).
 
 ## ECal
 

@@ -563,7 +563,7 @@ static void open_ics(const char *path)
 	old = e ? cal_find_uid(e->uid, &ci) : 0;
 	if (!strcmp(method, "CANCEL")) {
 		if (old && cal_writable(&cals[ci])) {
-			if (alert(2, "[2][A cancellation: \"%.30s\"|was cancelled. Delete it|from %.30s?][Delete|Keep]",
+			if (alert(2, "[2][A cancellation: \"%.30s\"|was canceled. Delete it|from %.30s?][Delete|Keep]",
 				  old->summary ? old->summary : "", cals[ci].name) == 1) {
 				busy(1);
 				if (!ev_delete(old, SAVE_ALL, CT_NONE))
@@ -572,7 +572,7 @@ static void open_ics(const char *path)
 				after_change();
 			}
 		} else {
-			alert(1, "[1][A cancellation: \"%.30s\"|was cancelled (it isn't|in your calendars).][ OK ]",
+			alert(1, "[1][A cancellation: \"%.30s\"|was canceled (it isn't|in your calendars).][ OK ]",
 			      e && e->summary ? e->summary : "an event");
 		}
 		ev_free(e);

@@ -12,7 +12,7 @@ front page; the [user guide](GUIDE.md) says how to use it.
   secret iCal address), refreshed on a schedule.
 - **On My Atari** calendars, kept only on this computer; `.ics` import.
 - **Invitations**: an `.ics` invitation (handed over by EMail, opened on the desktop or with File >
-  Import .ics...) fills the New Event dialog; saved, it keeps its UID and its organiser, so a later
+  Import .ics...) fills the New Event dialog; saved, it keeps its UID and its organizer, so a later
   update of the same invitation finds the event. Files with several events are imported after asking.
 - **Views**: day (with the selected event's details), week, month and year; all-day and multi-day
   events as bars, overlapping events side by side, "+3 more" when a day is full.
@@ -37,15 +37,15 @@ front page; the [user guide](GUIDE.md) says how to use it.
 - **Hebrew**: titles, places and notes in Hebrew, right to left, typed on the Israeli keyboard (F10)
   in every field, as in EMail; Hebrew calendar names; Hebrew dates (י״ב תשרי תשפ״ז) next to the civil
   ones.
-- **Cancelled events** are left out: cancelled by the organiser, titled "Canceled:" (Outlook,
+- **Canceled events** are left out: canceled by the organizer, titled "Canceled:" (Outlook,
   Exchange), or invitations you declined.
 - **Find** (^F) through titles, places and notes.
 - **Tooltips**: rest the mouse on an event to see its title and times.
 - **Fonts**: the system font or any monospaced GDOS font (NVDI, SpeedoGDOS), picked in the family's
-  Font dialog; twelve calendar colours, the same in 16 and 256 colours. With NVDI the views draw
+  Font dialog; twelve calendar colors, the same in 16 and 256 colors. With NVDI the views draw
   several times faster than with TOS's own VDI.
-- **3D dialogs**: where the AES draws 3D (TOS 4, MagiC, N.AES, XaAES, EmuTOS in colour), ECal's
-  dialogs and alerts take its look in 16 colours or more: grey ground, the AES's own raised
+- **3D dialogs**: where the AES draws 3D (TOS 4, MagiC, N.AES, XaAES, EmuTOS in color), ECal's
+  dialogs and alerts take its look in 16 colors or more: gray ground, the AES's own raised
   buttons, white fields; TOS 1 to 3 keep the flat look.
 - **Keys as in GEM**: Esc empties the text field it is in, Undo cancels a dialog; ^U closes the
   window (`ECAL.PRG` quits). Reminders are BGEM.NG notifications where it runs (MiNT).

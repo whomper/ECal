@@ -584,7 +584,7 @@ accounts:
 			kv(&b, "the server's mark for its contents, to see what changed", "CTAG", c->ctag);
 			kv(&b, "a subscription's version, to see whether it changed", "ETAG", c->etag);
 			kv(&b, "a subscription's last change, as the server says", "LASTMOD", c->lastmod);
-			kn(&b, "its colour: 0 red, 1 orange, 2 yellow, 3 green, 4 blue, 5 purple, 6 brown, 7 grey, 8 pink, 9 teal, 10 navy, 11 dark green", "COLOR", c->color);
+			kn(&b, "its color: 0 red, 1 orange, 2 yellow, 3 green, 4 blue, 5 purple, 6 brown, 7 gray, 8 pink, 9 teal, 10 navy, 11 dark green", "COLOR", c->color);
 			kn(&b, "shown in the views", "VISIBLE", c->visible);
 			kn(&b, "can't be changed on this Atari", "READONLY", c->readonly);
 			kn(&b, "its alerts show", "ALARMS", c->alarms);

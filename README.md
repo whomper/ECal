@@ -1,6 +1,6 @@
 # ECal
 
-<img src="docs/icon.png" width="96" align="right" alt="ECal icon: a white desk calendar with a red band and two grey rings at the top and grey day boxes, and a blue alarm clock in front of its lower right corner">
+<img src="docs/icon.png" width="96" align="right" alt="ECal icon: a white desk calendar with a red band and two gray rings at the top and gray day boxes, and a blue alarm clock in front of its lower right corner">
 
 Every calendar you keep, on your Atari. ECal keeps iCloud, Fastmail, Nextcloud or any CalDAV calendar in step
 with your Atari both ways, shows Google, holiday and sports feeds beside them, and reminds you of your events over
@@ -15,7 +15,7 @@ whatever you're doing: on an ST, STE, TT or Falcon, and on a FireBee or a Falcon
 - **It looks after itself:** with its window shut it fetches what changed elsewhere a little at a time while the
   machine is idle, and stops the moment you touch the mouse.
 - **A calendar you already know how to use:** day, week, month and year views laid out like the Mac's Calendar, each
-  calendar in its own colour, today in red.
+  calendar in its own color, today in red.
 - **Secure on the Atari itself:** a TT, Falcon, CT60/CT63 or FireBee talks to iCloud on its own, with the Falcon's DSP
   doing the heavy maths; an ST or STE goes through the AERA Gateway.
 - **Any repeat you can think of:** "the last Friday of every month", "every second Monday in March and September",
@@ -27,7 +27,7 @@ whatever you're doing: on an ST, STE, TT or Falcon, and on a FireBee or a Falcon
 
 ECal is the first calendar on the Atari to sync with iCloud.
 
-![ECal's week view on a Falcon in 256 colours: a busy week of four calendars, Home, Work, Family and Atari club in red, olive, yellow and green, a fair all day for three days, and today's line at late morning](docs/showcase-week.png)
+![ECal's week view on a Falcon in 256 colors: a busy week of four calendars, Home, Work, Family and Atari club in red, olive, yellow and green, a fair all day for three days, and today's line at late morning](docs/showcase-week.png)
 
 ## Getting started
 
@@ -89,7 +89,7 @@ ECal is tested on a real Falcon and in daily use there, and on the family's emul
 the FireBee, a 68060 and MiNT. `make test`: dates, zones, iCalendar, every RFC 5545 repeat example, XML, and the core as ColdFire code under
 qemu-m68k; the rest in [docs/DEVELOPING.md](docs/DEVELOPING.md#tests).
 
-## Licence
+## License
 
 GPL version 2 or later, without any warranty ([COPYING](COPYING)). Copyright (C) 2026 AERA | Erez Yaary.
 Includes [BearSSL](common/third_party/bearssl) (MIT) and Mozilla's root certificates (MPL 2.0).

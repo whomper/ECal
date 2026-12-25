@@ -398,7 +398,7 @@ int dlg_calendar(int ci)
 	put(&f[L1], FT_LABEL, 0, 0, row, 0, "Name:");
 	text(&f[F1], renamable ? 0 : FF_DISABLED, 10, row, 34, name, sizeof(name));
 	row += 2;
-	put(&f[L2], FT_LABEL, 0, 0, row, 0, "Colour:");
+	put(&f[L2], FT_LABEL, 0, 0, row, 0, "Color:");
 	put(&f[F2], FT_COLOR, 0, 10, row, NCOLORS * 3, 0);
 	f[F2].val = c->color;
 	row += 2;

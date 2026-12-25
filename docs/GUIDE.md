@@ -132,8 +132,8 @@ pressed while you hold it, and moving off it before you let go leaves
 everything as it was.
 
 Where the AES draws dialogs in 3D (TOS 4, MagiC, N.AES, XaAES, EmuTOS
-in colour), ECal's dialogs and alerts take that look with 16 colours or
-more: a grey ground, the AES's own raised buttons, white fields; on
+in color), ECal's dialogs and alerts take that look with 16 colors or
+more: a gray ground, the AES's own raised buttons, white fields; on
 TOS 1 to 3 they are flat and white. Under MiNT (XaAES, N.AES, MyAES)
 and MagiC each dialog opens in a window of its own, which you can move
 by its title bar and close with its closer or Undo, and the alerts are
@@ -223,7 +223,7 @@ Options > **Add account or calendar...** (in the accessory, the ≡ menu):
 - **iCloud**: your Apple ID and an **app-specific password** (see
   [App passwords](#app-passwords-icloud-fastmail-yahoo)); your normal
   password won't work. ECal finds
-  all your iCloud calendars, with their colours. The password shows as
+  all your iCloud calendars, with their colors. The password shows as
   `*****`; click the eye beside it to see what you typed, as in EMail.
 - **Other CalDAV account**: the server's address and your login, e.g.
   `https://caldav.fastmail.com/`, `https://cloud.example.org/remote.php/dav`
@@ -241,7 +241,7 @@ Options > **Add account or calendar...** (in the accessory, the ≡ menu):
 
 The calendars appear on the left, under their accounts. Click a calendar's
 tick box to show or hide it; clicking its name only chooses it (a black
-bar). Double-click the name for its name, colour (twelve to choose from) and
+bar). Double-click the name for its name, color (twelve to choose from) and
 whether its alerts show; right-click for more: **Show only this calendar**,
 **Show all calendars**, **Get info...**, **Refresh**, **Import .ics file...**, and
 **Unsubscribe...** for a subscription or **Delete calendar...** for one on the Atari. Right-click an account to refresh it, change its settings or
@@ -308,11 +308,11 @@ the calendars on the Atari itself (On My Atari) stay as they are.
 
 - **Month**: each day with its events; all-day and multi-day events as
   bars across the days, the others one line each, "+2 more" when they
-  don't fit (click it for the day). Days of other months are grey.
+  don't fit (click it for the day). Days of other months are gray.
 - **Week** and **Day**: hours down the side, all-day events at the top,
   overlapping events side by side. Scroll with the arrows or the slider;
   a red line marks the time now. The day view shows the selected event's
-  details on the right when the window is wide enough. Drag the grey line
+  details on the right when the window is wide enough. Drag the gray line
   between the hours and the details to make the details wider or
   narrower; ECal keeps the width for next time. Notes longer than the
   details have room for scroll: with the mouse over them, the up and down
@@ -415,7 +415,7 @@ Changing or deleting an occurrence of a repeating event asks whether it's
   whole series.
 - Changing the repeat itself applies from the chosen occurrence on.
 
-Cancelled events aren't shown: those the organiser cancelled, those
+Canceled events aren't shown: those the organizer canceled, those
 whose title begins "Canceled:" or "Cancelled:" (as Outlook and Exchange
 send them), and invitations you declined.
 
@@ -446,16 +446,16 @@ see the address. Two lines hold six or so; "+3 more" shows the rest, and
   **Remove** or Delete takes the chosen one away.
 
 When you save, the people are written into the event with you as the
-organiser, and iCloud (or another server that schedules, RFC 6638) emails
+organizer, and iCloud (or another server that schedules, RFC 6638) emails
 them the invitation and later their answers. You are your account's
 user name, so it needs to be an address: an Apple ID is. Those you leave
 on the list keep their answers when you add or remove someone else.
 
 An invitation from someone else shows who sent it first, marked
-"(organizer)", then the others invited; only the organiser can change
+"(organizer)", then the others invited; only the organizer can change
 who comes. Invitations you declined aren't shown at all. An invitation
 that came by email (an .ics file EMail hands ECal, or one you open)
-fills the New Event dialog; saved, it stays the organiser's, with the
+fills the New Event dialog; saved, it stays the organizer's, with the
 people as the invitation has them (see From other programs).
 
 EContact keeps your contacts, and ECal asks it for the names behind the
@@ -642,7 +642,7 @@ time, and is made again once the calendars are read.
 
 ![ECal's icon](icon.png)
 
-ECal's icon is a desk calendar with a clock, drawn in 256 colours, in
+ECal's icon is a desk calendar with a clock, drawn in 256 colors, in
 TOS's 16 and in black and white, like the other AERA programs' icons.
 The release has it for the desktop (in the zip, in `icons/`), in two
 files; take one:
@@ -650,10 +650,10 @@ files; take one:
 - `ECAL.RSC`: under TOS, EmuTOS, or NVDI with TOS's palette loaded
   (COLORVDI).
 - `ECALNV.RSC`: under NVDI with its own palette. The desktop takes an
-  icon's 256 colours straight from the screen's palette, and NVDI's
-  isn't TOS's: this one is drawn in NVDI's colours.
+  icon's 256 colors straight from the screen's palette, and NVDI's
+  isn't TOS's: this one is drawn in NVDI's colors.
 
-Each holds the black and white icon (for TOS 1 and 2) and a colour one
+Each holds the black and white icon (for TOS 1 and 2) and a color one
 with all three depths. Copy it into `DESKICON.RSC` / `DESKCICN.RSC` (or Thing's,
 TeraDesk's or Jinnee's icon file) with a resource editor, and `ECAL.ICN` / `ECALMK.ICN` are the image and mask
 for icon editors. For EmuTOS, `tools/icon/add_to_emuicon.py` adds it to

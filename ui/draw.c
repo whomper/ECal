@@ -553,7 +553,7 @@ static void pens_init(void)
 		n += snprintf(m + n, sizeof(m) - n, "; calendars");
 		for (j = 0; j < NCOLORS && n < (int)sizeof(m) - 6; j++)
 			n += snprintf(m + n, sizeof(m) - n, " %d", c16[j]);
-		snprintf(m + n, sizeof(m) - n, "; greys %d %d", grey_dark, grey_light);
+		snprintf(m + n, sizeof(m) - n, "; grays %d %d", grey_dark, grey_light);
 		conn_log("ECal", "--", m, (long)strlen(m));
 	}
 }

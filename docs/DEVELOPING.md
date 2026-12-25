@@ -80,7 +80,7 @@ the TT, the FireBee, a 68060, MiNT with XaAES.
 [EmuTOS](https://emutos.sourceforge.io/) 1.4, driven by Xvfb and xdotool. The machine is one of the
 family's test machines from `common/tools/machines.py`, named with `--machine`: `ST` (a 1040 ST,
 4 MB), `ST-2` (2 MB, where the accessory's ST rigs run) and `ST-1` (1 MB: ECAL.PRG, and
-`small_acc.py`'s case that the accessory takes nothing there), each with `:mono` or `:med`; `TT` and `Falcon` (`:16` or `:256` colours),
+`small_acc.py`'s case that the accessory takes nothing there), each with `:mono` or `:med`; `TT` and `Falcon` (`:16` or `:256` colors),
 where the Direct connection rigs run. The program is ECAL.ACC or ECAL.PRG on all of them; the rigs put
 `binary/TLS.OVL` in ECal's folder. Each rig has a default, and prints the machine and TOS it
 ran on. An ST has no clock, so the rigs set its date and time at boot (`C:\AUTO\CLOCK.PRG`), as you
@@ -174,7 +174,7 @@ nothing comes from anyone's own calendar.
 
 | Case | What it exercises | Source |
 |---|---|---|
-| `tests/host/bigcal.py` (typical, about 640 events) | Work, Home, Family and a subscription around today: daily and weekly series, a moved occurrence, the last weekday of each month, 30 yearly birthdays from long ago, alerts from 5 minutes to a day; 40 invitations (an organiser, 2-6 people, ten still to answer, where, long notes folded at 75 octets), a trade fair and an offsite over several days, days away of 4-10 days, school holidays, a flight through the night, a weekly lesson with an end | made here, a fixed seed |
+| `tests/host/bigcal.py` (typical, about 640 events) | Work, Home, Family and a subscription around today: daily and weekly series, a moved occurrence, the last weekday of each month, 30 yearly birthdays from long ago, alerts from 5 minutes to a day; 40 invitations (an organizer, 2-6 people, ten still to answer, where, long notes folded at 75 octets), a trade fair and an offsite over several days, days away of 4-10 days, school holidays, a flight through the night, a weekly lesson with an end | made here, a fixed seed |
 | `tests/host/bigcal.py --big` (heavy, about 1220 events) | the same, with the year ahead filled: the reminders' queue, the occurrences kept for a wider range | made here |
 | `tests/hatari/mem_test.py`'s calendars (`--events 5000`, `--icloud`) | the heaviest: thousands of events per calendar as iCloud sends them (a VTIMEZONE in each, people invited, alerts with their own UIDs), gzip answers too big for the accessory's heap | made here |
 | `tests/fuzz/seeds/ics/` | iCalendar as servers write it, damaged and odd: bare LF, long folded lines | made here |
