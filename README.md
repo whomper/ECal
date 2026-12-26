@@ -44,7 +44,7 @@ Download from **[Releases](https://github.com/whomper/ECal/releases/latest)** th
 
 1. Copy `ECAL.ACC` to the root of the boot drive, the rest to a folder of its own (it asks where).
 2. On an ST or STE, set up the [AERA Gateway](https://github.com/whomper/AERA-Gateway) ([steps](docs/GUIDE.md#settings)).
-3. Reboot, choose **E-Calendar** in the Desk menu; in **Settings...** give the Gateway or tick **Direct
+3. Reboot, choose **E-Calendar** in the Desk menu; in **Settings...** give the Gateway or check **Direct
    connection**, and the clock's time zone.
 4. **Add account or calendar...** with an [app password](docs/GUIDE.md#app-passwords-icloud-fastmail-yahoo).
 5. Press **Help** for the [guide](docs/GUIDE.md).

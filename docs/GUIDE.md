@@ -120,13 +120,13 @@ stay as they are.
 Options > **Settings...** (^,), or the ≡ menu (the button at the right
 of the toolbar) in the accessory. As in every AERA program, the pages
 are listed on the left; click one for its settings. From the keyboard,
-Tab and Shift+Tab go through the settings and the list, Space ticks a
-tick or opens a pop-up, the arrow keys choose among radio buttons and,
+Tab and Shift+Tab go through the settings and the list, Space checks a
+check box or opens a pop-up, the arrow keys choose among radio buttons and,
 in the list, the page. **OK** keeps the changes in all of them,
 **Cancel** none. A number out of its limits is refused with an alert
 that says what to type.
 
-In this dialog and every other, a tick, a pop-up and a button act when
+In this dialog and every other, a check box, a pop-up and a button act when
 you let go of the mouse over them, as GEM's buttons do: one shows
 pressed while you hold it, and moving off it before you let go leaves
 everything as it was.
@@ -165,11 +165,11 @@ the AES's.
   before today is copied, and repeating events show from today on. Fewer use
   less memory and sync faster.
 - **Contacts**: for a machine short of memory, where EContact runs now and
-  then as a program instead of as an accessory. Tick **When EContact
+  then as a program instead of as an accessory. Check **When EContact
   isn't loaded, read its contacts file** and give **EContact's folder**
   (Choose... finds it): EContact writes `CONTACTS.TXT` there, and ECal
   reads names from it while EContact isn't loaded. It is off unless you
-  tick it.
+  check it.
 - **Gateway**: how ECal reaches the servers:
   - **Through the Gateway**: the AERA Gateway's address (`GATEWAY_IP`) and port 8180. Any Atari
     can use it, and a Falcon can too, to save time. Set up the AERA Gateway as
@@ -182,7 +182,7 @@ the AES's.
     makes the secure connections itself. Needs a TT or Falcon, and
     `TLS.OVL`, `CACERT.PEM` and `ROOTS.DAT` in ECal's folder (on a
     FireBee its package's `TLS.OVL`: not tested on a FireBee here). ECal loads
-    TLS.OVL (about 140 KB) when you tick it, and says at once if it is
+    TLS.OVL (about 140 KB) when you check it, and says at once if it is
     missing or the Atari has no 68020; the accessory takes that memory
     from its own (MEMKB= then counts it). **Check certificates on the DSP** lets the Falcon's
     DSP56001 do the RSA arithmetic and the elliptic curves of each new
@@ -240,7 +240,7 @@ Options > **Add account or calendar...** (in the accessory, the ≡ menu):
   for **New calendar...**.
 
 The calendars appear on the left, under their accounts. Click a calendar's
-tick box to show or hide it; clicking its name only chooses it (a black
+check box to show or hide it; clicking its name only chooses it (a black
 bar). Double-click the name for its name, color (twelve to choose from) and
 whether its alerts show; right-click for more: **Show only this calendar**,
 **Show all calendars**, **Get info...**, **Refresh**, **Import .ics file...**, and
@@ -347,12 +347,12 @@ else for the selected day.
 Hebrew month in each cell, the month's name on its first day, the full
 date in day and week views.
 
-As in EMail, the Options menu (and the ≡ menu) has three ticks:
+As in EMail, the Options menu (and the ≡ menu) has three check items:
 
 - **Work offline**: no connections at all; the calendars stay as they
   are on the Atari, and Refresh says ECal is offline. The info line says
   "Working offline".
-- **Direct connection**: the same as the tick in Settings > Gateway.
+- **Direct connection**: the same as the check box in Settings > Gateway.
 - **Write a log**: `ECAL.LOG` in ECal's folder, the conversation with the
   servers (passwords left out) when something doesn't work; `LOG=` in
   ECAL.INF. Every line starts with the time of day ("14:05:31.27"), so the
@@ -662,7 +662,7 @@ for icon editors. For EmuTOS, `tools/icon/add_to_emuicon.py` adds it to
 ## When something goes wrong
 
 - **"needs a secure connection"**: set up the Gateway, or a Direct connection.
-- **"TLS.OVL is missing"** when you tick Direct connection: copy TLS.OVL
+- **"TLS.OVL is missing"** when you check Direct connection: copy TLS.OVL
   from the release into ECal's folder. "Needs a 68020 or better": an ST
   connects through the Gateway.
 - **"Can't reach the Gateway"**: is the Gateway on, and is `ecalgate` running?

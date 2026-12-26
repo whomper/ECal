@@ -201,7 +201,7 @@ int falcon_mode_set(int on)
 		if (!tls_ovl_load(err, sizeof(err))) {
 			if (is_acc && strstr(err, "no memory")) {
 				mem_ran_out();	/* more at the next start (MEMKB=) */
-				alert(1, "[3][%s.|ECal takes more memory at the next start: restart, then tick it again.][ OK ]", err);
+				alert(1, "[3][%s.|ECal takes more memory at the next start: restart, then check it again.][ OK ]", err);
 			} else {
 				alert(1, "[3][%s.][ OK ]", err);
 			}

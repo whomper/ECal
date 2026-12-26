@@ -101,7 +101,7 @@ tests/hatari/alarm_test.py WORK [--machine M]     # reminders from ALARMS.IDX at
 tests/hatari/net_test.py WORK [--machine M]       # syncing through ecalgate (ST-1)
 tests/hatari/net_test.py WORK --falcon-mode       # a Direct connection on the Falcon (TLS.OVL),
                                                   # RSA and X25519 on the DSP
-tests/hatari/tlsovl_test.py WORK [--machine M]    # Direct connection ticked: without TLS.OVL an
+tests/hatari/tlsovl_test.py WORK [--machine M]    # Direct connection checked: without TLS.OVL an
                                                   # alert, no crash; with it, loaded (Falcon)
 tests/hatari/stop_test.py WORK [--machine M]      # Esc stops a server that says nothing (ST-1)
 tests/hatari/quiet_test.py WORK [--machine M]     # make profile first: the accessory's quiet
